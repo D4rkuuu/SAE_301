@@ -1,0 +1,38 @@
+[
+  {
+    "metadonnees_jointure": {
+      "id_fait": 101,
+      "code_insee": "21231",
+      "id_culture": 5,
+      "id_horizon": 3,
+      "id_modele": 1,
+      "nom_modele": "MRI_AGCM3_2_S",
+      "id_session": "e1da0839-b626-4eef-a2d2-4d817561660c"
+    },
+    "indicateurs_calcules": {
+      "gdd_cumul_moyen": 1568.5,
+      "nb_jours_gel": 0.0,
+      "nb_jours_stress_th": 3.9,
+      "bilan_hydrique_mm": -191.8
+    },
+    "verdict": "A_RISQUE"
+  },
+  {
+    "metadonnees_jointure": {
+      "id_fait": 102,
+      "code_insee": "21231",
+      "id_culture": 5,
+      "id_horizon": 3,
+      "id_modele": 2,
+      "nom_modele": "EC_Earth3P_HR",
+      "id_session": "e1da0839-b626-4eef-a2d2-4d817561660c"
+    },
+    "indicateurs_calcules": {
+      "gdd_cumul_moyen": 1647.3,
+      "nb_jours_gel": 0.0,
+      "nb_jours_stress_th": 1.7,
+      "bilan_hydrique_mm": -162.5
+    },
+    "verdict": "A_RISQUE"
+  }
+]

@@ -52,7 +52,7 @@ CREATE TABLE Fact_Indicateur (
     bilan_hydrique_mm DECIMAL(6, 1),
     verdict VARCHAR(20),
 
-       CONSTRAINT uq_fact_session UNIQUE (id_session, code_insee, id_culture, id_horizon, id_modele),
+       CONSTRAINT uq_fact_session UNIQUE ( code_insee, id_culture, id_horizon, id_modele),
     CONSTRAINT fk_fact_commune FOREIGN KEY (code_insee) REFERENCES Dim_Commune(code_insee),
     CONSTRAINT fk_fact_culture FOREIGN KEY (id_culture) REFERENCES Dim_Culture(id_culture),
     CONSTRAINT fk_fact_horizon FOREIGN KEY (id_horizon) REFERENCES Dim_Horizon(id_horizon),
