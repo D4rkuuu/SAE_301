@@ -1,9 +1,85 @@
+import hashlib
+import json
+from pathlib import Path
 import uuid
 import requests
 
+MODELES = ["MRI_AGCM3_2_S", "EC_Earth3P_HR"]
+
+RACINE_PROJET = Path(__file__).resolve().parent.parent
+DOSSIER_CACHE_DEFAUT = RACINE_PROJET / "data" / "cache"
+
+
+def construire_cle_cache(
+    code_insee: str,
+    id_culture: int,
+    id_horizon: int,
+    id_session: str | None = None,
+) -> str:
+    """Calcule le hash SHA-256 pour la demande complète (les 2 modèles regroupés)."""
+    payload = {
+        "code_insee": str(code_insee),
+        "id_culture": int(id_culture),
+        "id_horizon": int(id_horizon),
+        "id_session": str(id_session or ""),
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def lire_cache(
+    code_insee: str,
+    id_culture: int,
+    id_horizon: int,
+    id_session: str | None = None,
+    dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
+) -> list[dict] | None:
+    """Lit la liste complète des modèles en cache (format series-exemple.json) si présente."""
+    cle = construire_cle_cache(code_insee, id_culture, id_horizon, id_session)
+    fichier = Path(dossier_cache) / f"{cle}.json"
+    if not fichier.exists():
+        return None
+    try:
+        data = json.loads(fichier.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(data, list) or len(data) == 0:
+        return None
+    return data
+
+
+def ecrire_cache(
+    series_formatees: list[dict],
+    dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
+) -> Path:
+    """
+    Écrit la liste complète (les 2 modèles collés ensemble) dans data/cache/<hash>.json,
+    exactement au même format que series-exemple.json.
+    """
+    if not series_formatees:
+        raise ValueError("Impossible de mettre en cache une série vide.")
+
+    meta = series_formatees[0]["metadonnees"]
+    cle = construire_cle_cache(
+        code_insee=meta["code_insee"],
+        id_culture=meta["id_culture"],
+        id_horizon=meta["id_horizon"],
+        id_session=meta.get("id_session"),
+    )
+
+    dossier = Path(dossier_cache)
+    dossier.mkdir(parents=True, exist_ok=True)
+    fichier = dossier / f"{cle}.json"
+
+    fichier.write_text(
+        json.dumps(series_formatees, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return fichier
+
 
 def fetch_weather_data(lat: float, lon: float, start_date: str, end_date: str) -> dict:
-    """Récupère les données climatiques pour les deux modèles du contrat v1.8 en un seul appel."""
+    """Récupère les données climatiques pour les deux modèles du contrat en un seul appel."""
     if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError(f"Coordonnées GPS invalides : lat={lat}, lon={lon}")
     url = "https://climate-api.open-meteo.com/v1/climate"
@@ -13,7 +89,7 @@ def fetch_weather_data(lat: float, lon: float, start_date: str, end_date: str) -
         "longitude": lon,
         "start_date": start_date,
         "end_date": end_date,
-        "models": "MRI_AGCM3_2_S,EC_Earth3P_HR",
+        "models": ",".join(MODELES),
         "daily": [
             "temperature_2m_max",
             "temperature_2m_min",
@@ -41,15 +117,21 @@ def format_to_dev_contract(
     id_horizon: int,
     horizon: str,
     id_session: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
 ) -> list[dict]:
-    """Découpe la réponse Open-Meteo en un objet par modèle selon le contrat v1.8."""
+    """Découpe la réponse Open-Meteo en un objet par modèle selon le contrat."""
     daily = raw_data.get("daily", {})
     dates = daily.get("time", [])
+    if not dates:
+        return []
+
     session_id = id_session or str(uuid.uuid4())
-    modeles = ["MRI_AGCM3_2_S", "EC_Earth3P_HR"]
+    lat_val = raw_data.get("latitude") if raw_data.get("latitude") is not None else latitude
+    lon_val = raw_data.get("longitude") if raw_data.get("longitude") is not None else longitude
 
     resultats = []
-    for nom_modele in modeles:
+    for nom_modele in MODELES:
         tmins = daily.get(f"temperature_2m_min_{nom_modele}", daily.get("temperature_2m_min", []))
         tmaxs = daily.get(f"temperature_2m_max_{nom_modele}", daily.get("temperature_2m_max", []))
         tmoys = daily.get(f"temperature_2m_mean_{nom_modele}", daily.get("temperature_2m_mean", []))
@@ -59,26 +141,29 @@ def format_to_dev_contract(
             daily.get("et0_fao_evapotranspiration_sum", []),
         )
 
-        series_meteo = []
-        for date, tmin, tmax, tmoy, precip, et0 in zip(dates, tmins, tmaxs, tmoys, precips, et0s):
-            series_meteo.append(
-                {
-                    "date": date,
-                    "t_min": tmin,
-                    "t_max": tmax,
-                    "t_moy": tmoy,
-                    "precip": precip,
-                    "et0": et0,
-                }
-            )
+        series_meteo = [
+            {
+                "date": date,
+                "t_min": tmin,
+                "t_max": tmax,
+                "t_moy": tmoy,
+                "precip": precip,
+                "et0": et0,
+            }
+            for date, tmin, tmax, tmoy, precip, et0 in zip(dates, tmins, tmaxs, tmoys, precips, et0s)
+            if None not in (date, tmin, tmax, tmoy, precip, et0)
+        ]
+
+        if not series_meteo:
+            continue
 
         resultats.append(
             {
                 "metadonnees": {
                     "code_insee": code_insee,
                     "nom_commune": nom_commune,
-                    "latitude": raw_data.get("latitude"),
-                    "longitude": raw_data.get("longitude"),
+                    "latitude": lat_val,
+                    "longitude": lon_val,
                     "id_culture": id_culture,
                     "id_horizon": id_horizon,
                     "horizon": horizon,
@@ -90,3 +175,55 @@ def format_to_dev_contract(
         )
 
     return resultats
+
+
+def get_weather_series(
+    lat: float,
+    lon: float,
+    start_date: str,
+    end_date: str,
+    code_insee: str,
+    nom_commune: str,
+    id_culture: int,
+    id_horizon: int,
+    horizon: str,
+    id_session: str | None = None,
+    dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
+) -> list[dict]:
+    """
+    1. Cherche dans data/cache/<hash>.json (liste complète des modèles).
+    2. Si présent, renvoie directement les données sans appeler l'API.
+    3. Sinon, appelle l'API, formate, enregistre le tout dans 1 seul fichier cache et le renvoie.
+    """
+    session_id = id_session or str(uuid.uuid4())
+
+    en_cache = lire_cache(
+        code_insee=code_insee,
+        id_culture=id_culture,
+        id_horizon=id_horizon,
+        id_session=session_id,
+        dossier_cache=dossier_cache,
+    )
+    if en_cache is not None:
+        return en_cache
+
+    raw_data = fetch_weather_data(lat, lon, start_date, end_date)
+    if not raw_data:
+        return []
+
+    formatees = format_to_dev_contract(
+        raw_data=raw_data,
+        code_insee=code_insee,
+        nom_commune=nom_commune,
+        id_culture=id_culture,
+        id_horizon=id_horizon,
+        horizon=horizon,
+        id_session=session_id,
+        latitude=lat,
+        longitude=lon,
+    )
+    if not formatees:
+        return []
+
+    ecrire_cache(formatees, dossier_cache=dossier_cache)
+    return formatees
