@@ -19,3 +19,5 @@ instance/
 
 journal_ia.md
 *.json
+
+data/cache/
