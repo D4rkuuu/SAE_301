@@ -14,14 +14,12 @@ def construire_cle_cache(
     code_insee: str,
     id_culture: int,
     id_horizon: int,
-    id_session: str | None = None,
 ) -> str:
-    """Calcule le hash SHA-256 pour la demande complète (les 2 modèles regroupés)."""
+    """Calcule le hash SHA-256 pour la demande complète (partagé entre sessions)."""
     payload = {
         "code_insee": str(code_insee),
         "id_culture": int(id_culture),
         "id_horizon": int(id_horizon),
-        "id_session": str(id_session or ""),
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -31,11 +29,10 @@ def lire_cache(
     code_insee: str,
     id_culture: int,
     id_horizon: int,
-    id_session: str | None = None,
     dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
 ) -> list[dict] | None:
     """Lit la liste complète des modèles en cache (format series-exemple.json) si présente."""
-    cle = construire_cle_cache(code_insee, id_culture, id_horizon, id_session)
+    cle = construire_cle_cache(code_insee, id_culture, id_horizon)
     fichier = Path(dossier_cache) / f"{cle}.json"
     if not fichier.exists():
         return None
@@ -64,7 +61,6 @@ def ecrire_cache(
         code_insee=meta["code_insee"],
         id_culture=meta["id_culture"],
         id_horizon=meta["id_horizon"],
-        id_session=meta.get("id_session"),
     )
 
     dossier = Path(dossier_cache)
@@ -191,17 +187,14 @@ def get_weather_series(
     dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
 ) -> list[dict]:
     """
-    1. Cherche dans data/cache/<hash>.json (liste complète des modèles).
-    2. Si présent, renvoie directement les données sans appeler l'API.
-    3. Sinon, appelle l'API, formate, enregistre le tout dans 1 seul fichier cache et le renvoie.
+1. Cherche dans data/cache/<hash>.json (liste complète des modèles).
+2. Si présent, renvoie directement les données sans appeler l'API.
+3. Sinon, appelle l'API, formate, enregistre le tout dans 1 seul fichier cache et le renvoie.
     """
-    session_id = id_session or str(uuid.uuid4())
-
     en_cache = lire_cache(
         code_insee=code_insee,
         id_culture=id_culture,
         id_horizon=id_horizon,
-        id_session=session_id,
         dossier_cache=dossier_cache,
     )
     if en_cache is not None:
@@ -211,6 +204,7 @@ def get_weather_series(
     if not raw_data:
         return []
 
+    session_id = id_session or str(uuid.uuid4())
     formatees = format_to_dev_contract(
         raw_data=raw_data,
         code_insee=code_insee,
