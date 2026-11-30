@@ -3,21 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Climat &; Cultures — Projections 2020–2049</title>
-    <link rel="stylesheet" href="/static/style.css">
+    <title>Climat & Cultures — Projections 2020–2049</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 
 <body>
 
     <header>
-        <h1>Climat &; Cultures — Projections agro-climatiques (2020–2049)</h1>
+        <h1>Climat & Cultures — Projections agro-climatiques (2020–2049)</h1>
     </header>
 
     <div class="div_principal">
 
         <aside class="sidebar">
             <h2>Paramètres d'analyse</h2>
-            <form id="formulaire_parametres" action="/" method="post">
+            <form id="formulaire_parametres" action="{{ url_for('home') }}" method="post">
                 <label for="champ_commune">COMMUNE
                     <select id="champ_commune" name="code_insee" >
                         <option value="21231">Dijon</option>
@@ -94,9 +94,9 @@
     <footer>
         <p>
             Données climatiques : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
-            &amp; programme <a href="https://pcmdi.llnl.gov/CMIP6/TermsOfUse" target="_blank" rel="noopener">CMIP6</a> (CC BY 4.0)
+            & programme <a href="https://pcmdi.llnl.gov/CMIP6/TermsOfUse" target="_blank" rel="noopener">CMIP6</a> (CC BY 4.0)
         </p>
-        <p>Climat &amp; Cultures — <a href="/mentions-legales">Mentions légales et confidentialité</a></p>
+        <p>Climat & Cultures — <a href="{{ url_for('mentions_legales') }}">Mentions légales et confidentialité</a></p>
     </footer>
 
 </body>

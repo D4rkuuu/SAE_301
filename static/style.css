@@ -275,6 +275,69 @@ footer a:hover {
     text-decoration: underline;
 }
 
+/* Page Mentions légales */
+.page_mentions {
+    flex: 1;
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.carte_mentions {
+    background-color: #ffffff;
+    border: 1px solid #dce2de;
+    border-radius: 12px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.carte_mentions h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #1c3a2b;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eef2f0;
+}
+
+.carte_mentions p {
+    font-size: 0.95rem;
+    line-height: 1.6;
+    color: #334155;
+}
+
+.carte_mentions a {
+    color: #1c3a2b;
+    font-weight: 500;
+    text-decoration: underline;
+}
+
+.carte_mentions a:hover {
+    color: #2e5a36;
+}
+
+.btn_retour {
+    align-self: flex-start;
+    display: inline-block;
+    padding: 10px 18px;
+    background-color: #1c3a2b;
+    color: #ffffff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: 10px;
+    transition: background-color 0.2s;
+}
+
+.btn_retour:hover {
+    background-color: #2e5a36;
+}
+
 @media (max-width: 900px) {
     .div_principal {
         grid-template-columns: 1fr;
@@ -282,5 +345,9 @@ footer a:hover {
 
     .kpi_grid {
         grid-template-columns: 1fr;
+    }
+
+    .page_mentions {
+        padding: 16px;
     }
 }
