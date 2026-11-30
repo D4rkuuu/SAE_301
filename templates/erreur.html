@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Erreur {{ code }} — Climat & Cultures</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header>
+        <h1>Climat & Cultures — Projections agro-climatiques (2020–2049)</h1>
+    </header>
+
+    <main class="page_erreur">
+        <section class="carte_erreur">
+            <span class="badge_erreur">Erreur HTTP</span>
+            <p class="code_erreur">{{ code }}</p>
+            <h2>{{ titre }}</h2>
+            <p class="message_erreur">{{ message }}</p>
+            <div class="erreur_actions">
+                <a class="btn_retour" href="{{ url_for('home') }}">← Retour à l'application</a>
+                <a class="btn_secondaire" href="javascript:history.back()">Page précédente</a>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>
+            Données climatiques : <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
+            & programme <a href="https://pcmdi.llnl.gov/CMIP6/TermsOfUse" target="_blank" rel="noopener">CMIP6</a> (CC BY 4.0)
+        </p>
+        <p>Climat & Cultures — <a href="{{ url_for('mentions_legales') }}">Mentions légales et confidentialité</a></p>
+    </footer>
+</body>
+</html>
