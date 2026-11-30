@@ -19,36 +19,34 @@
             <h2>Paramètres d'analyse</h2>
             <form id="formulaire_parametres" action="{{ url_for('home') }}" method="post">
                 <label for="champ_commune">COMMUNE
-                    <select id="champ_commune" name="code_insee" >
-                        <option value="21231">Dijon</option>
-                        <option value="67482">Strasbourg</option>
-                        <option value="59350">Lille</option>
-                        <option value="35238">Rennes</option>
+                    <select id="champ_commune" name="code_insee" required>
+                        {% for code, c in communes.items() %}
+                            <option value="{{ code }}" {% if code == selection.code_insee %}selected{% endif %}>{{ c.nom }}</option>
+                        {% endfor %}
                     </select>
                 </label>
 
                 <label for="champ_culture">CULTURE CIBLÉE
-                    <!-- A changer plus tard pour que ça autocomplète en récupérant les villes dans la bdd -->
-                    <select id="champ_culture" name="id_culture" >
-                        <option value="1">Blé tendre (hiver)</option>
-                        <option value="2">Colza (hiver)</option>
-                        <option value="3">Maïs grain</option>
-                        <option value="4">Pomme de terre</option>
-                        <option value="5">Vigne (raisin de cuve)</option>
+                    <select id="champ_culture" name="id_culture" required>
+                        {% for id_c, cult in cultures.items() %}
+                            <option value="{{ id_c }}" {% if id_c == selection.id_culture %}selected{% endif %}>{{ cult.nom }}</option>
+                        {% endfor %}
                     </select>
                 </label>
 
                 <fieldset>
                     <legend>HORIZON TEMPOREL</legend>
                     <div class="horizon_options">
-                        <input name="id_horizon" id="horizon_1" type="radio" value="1">
-                        <label for="horizon_1">2020 - 2029 (Actuel)</label>
-
-                        <input name="id_horizon" id="horizon_2" type="radio" value="2">
-                        <label for="horizon_2">2030 - 2039 (Horizon 2030)</label>
-
-                        <input name="id_horizon" id="horizon_3" type="radio" value="3" checked>
-                        <label for="horizon_3">2040 - 2049 (Horizon 2040)</label>
+                        {% for id_h, h in horizons.items() %}
+                            <input
+                                name="id_horizon"
+                                id="horizon_{{ id_h }}"
+                                type="radio"
+                                value="{{ id_h }}"
+                                {% if id_h == selection.id_horizon %}checked{% endif %}
+                            >
+                            <label for="horizon_{{ id_h }}">{{ h.libelle_ihm }}</label>
+                        {% endfor %}
                     </div>
                 </fieldset>
 
@@ -62,26 +60,65 @@
         </aside>
 
         <main class="tableau_de_bord">
-            <section class="section_verdict">
-                <p>Sélectionnez une commune, une culture et un horizon puis lancez l'analyse pour afficher le verdict de viabilité.</p>
-            </section>
+            {% if erreur %}
+                <section class="section_verdict verdict_erreur">
+                    <p><strong>Impossible d'afficher l'analyse :</strong> {{ erreur }}</p>
+                </section>
+            {% elif synthese and contexte %}
+                <section class="section_verdict verdict_{{ synthese.verdict_code | lower }}">
+                    <h2>{{ synthese.verdict_titre }} ({{ synthese.verdict_badge }})</h2>
+                    <p>{{ contexte.culture.nom }} à {{ contexte.commune.nom }} — Horizon {{ contexte.horizon.label }}</p>
+                    {% if synthese.divergence %}
+                        <p><strong>Divergence entre les modèles</strong> (MRI_AGCM3_2_S : {{ synthese.verdict_mri }}, EC_Earth3P_HR : {{ synthese.verdict_ec }}) — verdict retenu par principe de précaution.</p>
+                    {% else %}
+                        <p>Les deux modèles climatiques (MRI_AGCM3_2_S et EC_Earth3P_HR) convergent sur ce verdict.</p>
+                    {% endif %}
+                </section>
+            {% else %}
+                <section class="section_verdict">
+                    <p>Sélectionnez une commune, une culture et un horizon puis lancez l'analyse pour afficher le verdict de viabilité.</p>
+                </section>
+            {% endif %}
 
             <section class="kpi_grid">
                 <article class="kpi_carte" id="kpi_gel">
                     <h3>Risque de gel</h3>
-                    <p class="kpi_valeur">—</p>
+                    {% if synthese %}
+                        <p class="kpi_valeur">{{ synthese.gel.moyenne }} j/an</p>
+                        <p class="kpi_incertitude">± {{ synthese.gel.marge }} j (seuil ≤ {{ contexte.culture.seuil_gel_c }} °C, avr.–mai)</p>
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
                 </article>
+
                 <article class="kpi_carte" id="kpi_gdd">
                     <h3>Maturité (GDD)</h3>
-                    <p class="kpi_valeur">—</p>
+                    {% if synthese %}
+                        <p class="kpi_valeur">{{ synthese.gdd.moyenne }} °C·j</p>
+                        <p class="kpi_incertitude">± {{ synthese.gdd.marge }} °C·j (seuil : {{ contexte.culture.gdd_maturite_cj }} °C·j)</p>
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
                 </article>
+
                 <article class="kpi_carte" id="kpi_stress">
                     <h3>Stress thermique</h3>
-                    <p class="kpi_valeur">—</p>
+                    {% if synthese %}
+                        <p class="kpi_valeur">{{ synthese.stress.moyenne }} j/an</p>
+                        <p class="kpi_incertitude">± {{ synthese.stress.marge }} j (seuil ≥ {{ contexte.culture.seuil_stress_c }} °C, juin–août)</p>
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
                 </article>
+
                 <article class="kpi_carte" id="kpi_eau">
                     <h3>Bilan hydrique</h3>
-                    <p class="kpi_valeur">—</p>
+                    {% if synthese %}
+                        <p class="kpi_valeur">{{ synthese.bilan.moyenne }} mm</p>
+                        <p class="kpi_incertitude">± {{ synthese.bilan.marge }} mm (besoin : {{ contexte.culture.besoin_eau_mm }} mm, Hargreaves)</p>
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
                 </article>
             </section>
 
