@@ -275,6 +275,165 @@ footer a:hover {
     text-decoration: underline;
 }
 
+/* Page Mentions légales */
+.page_mentions {
+    flex: 1;
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.carte_mentions {
+    background-color: #ffffff;
+    border: 1px solid #dce2de;
+    border-radius: 12px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.carte_mentions h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #1c3a2b;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eef2f0;
+}
+
+.carte_mentions p {
+    font-size: 0.95rem;
+    line-height: 1.6;
+    color: #334155;
+}
+
+.carte_mentions a {
+    color: #1c3a2b;
+    font-weight: 500;
+    text-decoration: underline;
+}
+
+.carte_mentions a:hover {
+    color: #2e5a36;
+}
+
+.btn_retour {
+    align-self: flex-start;
+    display: inline-block;
+    padding: 10px 18px;
+    background-color: #1c3a2b;
+    color: #ffffff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: 10px;
+    transition: background-color 0.2s;
+}
+
+.btn_retour:hover {
+    background-color: #2e5a36;
+}
+
+/* Page d'erreur dédiée (404 / 500) */
+.page_erreur {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 16px;
+}
+
+.carte_erreur {
+    width: 100%;
+    max-width: 520px;
+    background-color: #ffffff;
+    border: 1px solid #dce2de;
+    border-top: 4px solid #dc2626;
+    border-radius: 14px;
+    padding: 40px 32px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 4px 16px rgba(28, 58, 43, 0.06);
+}
+
+.badge_erreur {
+    display: inline-block;
+    padding: 4px 12px;
+    background-color: #fef2f2;
+    color: #dc2626;
+    border: 1px solid #fecaca;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.code_erreur {
+    font-size: 4rem;
+    font-weight: 800;
+    line-height: 1;
+    color: #1c3a2b;
+    margin-top: 4px;
+}
+
+.carte_erreur h2 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: #1f2933;
+}
+
+.message_erreur {
+    font-size: 0.95rem;
+    line-height: 1.55;
+    color: #526059;
+    max-width: 400px;
+    margin-bottom: 12px;
+}
+
+.erreur_actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+}
+
+.erreur_actions .btn_retour {
+    align-self: center;
+}
+
+.btn_secondaire {
+    display: inline-block;
+    padding: 10px 18px;
+    background-color: #f4f6f5;
+    color: #1c3a2b;
+    border: 1px solid #dce2de;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: 10px;
+    transition: background-color 0.2s;
+}
+
+.btn_secondaire:hover {
+    background-color: #e8eeea;
+}
+
+/* Bandeau d'erreur dans index.html */
+.section_verdict.verdict_erreur {
+    background-color: #fef2f2;
+    border-color: #fca5a5;
+    border-left-color: #dc2626;
+    color: #991b1b;
+}
+
 @media (max-width: 900px) {
     .div_principal {
         grid-template-columns: 1fr;
@@ -282,5 +441,9 @@ footer a:hover {
 
     .kpi_grid {
         grid-template-columns: 1fr;
+    }
+
+    .page_mentions {
+        padding: 16px;
     }
 }
