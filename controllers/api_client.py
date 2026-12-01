@@ -1,8 +1,12 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import uuid
 import requests
+from dotenv import load_dotenv
+
+load_dotenv()
 
 MODELES = ["MRI_AGCM3_2_S", "EC_Earth3P_HR"]
 
@@ -78,7 +82,13 @@ def fetch_weather_data(lat: float, lon: float, start_date: str, end_date: str) -
     """Récupère les données climatiques pour les deux modèles du contrat en un seul appel."""
     if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError(f"Coordonnées GPS invalides : lat={lat}, lon={lon}")
-    url = "https://climate-api.open-meteo.com/v1/climate"
+
+    api_key = (os.environ.get("OPENMETEO_API_KEY") or "").strip()
+
+    if api_key:
+        url = "https://customer-climate-api.open-meteo.com/v1/climate"
+    else:
+        url = "https://climate-api.open-meteo.com/v1/climate"
 
     params = {
         "latitude": lat,
@@ -95,6 +105,9 @@ def fetch_weather_data(lat: float, lon: float, start_date: str, end_date: str) -
         ],
         "timezone": "Europe/Paris",
     }
+
+    if api_key:
+        params["apikey"] = api_key
 
     try:
         response = requests.get(url, params=params, timeout=10)
