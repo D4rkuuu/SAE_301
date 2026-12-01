@@ -65,30 +65,24 @@
                     <p><strong>Impossible d'afficher l'analyse :</strong> {{ erreur }}</p>
                 </section>
             {% elif synthese and contexte %}
-                <section class="section_verdict verdict_{{ synthese.verdict_code | lower }}">
-                    <h2>{{ synthese.verdict_titre }} ({{ synthese.verdict_badge }})</h2>
-                    <p>{{ contexte.culture.nom }} à {{ contexte.commune.nom }} — Horizon {{ contexte.horizon.label }}</p>
-                    {% if synthese.divergence %}
-                        <p><strong>Divergence entre les modèles</strong> (MRI_AGCM3_2_S : {{ synthese.verdict_mri }}, EC_Earth3P_HR : {{ synthese.verdict_ec }}) — verdict retenu par principe de précaution.</p>
-                    {% else %}
-                        <p>Les deux modèles climatiques (MRI_AGCM3_2_S et EC_Earth3P_HR) convergent sur ce verdict.</p>
-                    {% endif %}
+                <section class="section_verdict">
+                    <p><strong>{{ contexte.culture.nom }} à {{ contexte.commune.nom }} — Horizon {{ contexte.horizon.label }}</strong></p>
+                    <p>Le verdict global de viabilité sera disponible au prochain sprint.</p>
                 </section>
             {% else %}
                 <section class="section_verdict">
-                    <p>Sélectionnez une commune, une culture et un horizon puis lancez l'analyse pour afficher le verdict de viabilité.</p>
+                    <p>Sélectionnez une commune, une culture et un horizon puis lancez l'analyse pour afficher le résultat.</p>
                 </section>
             {% endif %}
 
             <section class="kpi_grid">
                 <article class="kpi_carte" id="kpi_gel">
                     <h3>Risque de gel</h3>
-                    {% if synthese %}
+                    <p class="kpi_valeur">—</p>
+                    {# {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.gel.moyenne }} j/an</p>
                         <p class="kpi_incertitude">± {{ synthese.gel.marge }} j (seuil ≤ {{ contexte.culture.seuil_gel_c }} °C, avr.–mai)</p>
-                    {% else %}
-                        <p class="kpi_valeur">—</p>
-                    {% endif %}
+                    {% endif %} #}
                 </article>
 
                 <article class="kpi_carte" id="kpi_gdd">
@@ -103,22 +97,20 @@
 
                 <article class="kpi_carte" id="kpi_stress">
                     <h3>Stress thermique</h3>
-                    {% if synthese %}
+                    <p class="kpi_valeur">—</p>
+                    {# {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.stress.moyenne }} j/an</p>
                         <p class="kpi_incertitude">± {{ synthese.stress.marge }} j (seuil ≥ {{ contexte.culture.seuil_stress_c }} °C, juin–août)</p>
-                    {% else %}
-                        <p class="kpi_valeur">—</p>
-                    {% endif %}
+                    {% endif %} #}
                 </article>
 
                 <article class="kpi_carte" id="kpi_eau">
                     <h3>Bilan hydrique</h3>
-                    {% if synthese %}
+                    <p class="kpi_valeur">—</p>
+                    {# {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.bilan.moyenne }} mm</p>
                         <p class="kpi_incertitude">± {{ synthese.bilan.marge }} mm (besoin : {{ contexte.culture.besoin_eau_mm }} mm, Hargreaves)</p>
-                    {% else %}
-                        <p class="kpi_valeur">—</p>
-                    {% endif %}
+                    {% endif %} #}
                 </article>
             </section>
 
