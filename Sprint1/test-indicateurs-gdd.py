@@ -2,39 +2,27 @@ import json
 import os
 import sys
 
-import matplotlib.pyplot as plt
 import mysql.connector
 import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
 
-# Charge les variables depuis le fichier .env situé dans le dossier courant
+# Charge les variables depuis le fichier .env s'il est présent
 load_dotenv()
-
-# ===========================================================================
-# Configuration Base de Données (AlwaysData)
-# ===========================================================================
-DB_CONFIG = {
-    "host": os.environ["DB_HOST"],
-    "database": os.environ["DB_NAME"],
-    "user": os.environ["DB_USER"],
-    "password": os.environ["DB_PASSWORD"],
-    "charset": "utf8mb4",
-}
 
 # ===========================================================================
 # Référentiels (Dim_Modele, Dim_Horizon, Dim_Culture)
 # ===========================================================================
 MODELES = {"MRI_AGCM3_2_S": 1, "EC_Earth3P_HR": 2}
 MODELES_INV = {v: k for k, v in MODELES.items()}
-HORIZONS = {1: (2020, 2029), 2: (2030, 2039), 3: (2040, 2049)}  # id_horizon -> (annee_debut, annee_fin)
+HORIZONS = {1: (2020, 2029), 2: (2030, 2039), 3: (2040, 2049)}
 
 CULTURES = {
-    1: {"nom": "Blé tendre (hiver)", "t_base": 0.0,  "gdd_mat": 2150.0},
-    2: {"nom": "Colza (hiver)",      "t_base": 5.0,  "gdd_mat": 2200.0},
-    3: {"nom": "Maïs grain",         "t_base": 6.0,  "gdd_mat": 1600.0},
-    4: {"nom": "Pomme de terre",     "t_base": 7.0,  "gdd_mat": 1500.0},
-    5: {"nom": "Vigne (cuve)",       "t_base": 10.0, "gdd_mat": 1300.0},
+    1: {"nom": "Blé tendre (hiver)", "t_base": 0.0},
+    2: {"nom": "Colza (hiver)",      "t_base": 5.0},
+    3: {"nom": "Maïs grain",         "t_base": 6.0},
+    4: {"nom": "Pomme de terre",     "t_base": 7.0},
+    5: {"nom": "Vigne (cuve)",       "t_base": 10.0},
 }
 
 # Fenêtre culturale de la campagne N : ((mois, jour, décalage d'année) début, (mois, jour, décalage) fin)
@@ -46,8 +34,23 @@ CYCLES = {
     5: ((4, 1, 0), (10, 31, 0)),
 }
 
-# Colonnes strictement nécessaires pour le calcul du GDD
 COLONNES_GDD = ["t_min", "t_max"]
+
+
+def get_db_config():
+    """Construit la configuration MySQL à l'appel (évite tout KeyError à l'import WSGI)."""
+    cles_requises = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
+    manquantes = [k for k in cles_requises if not os.getenv(k)]
+    if manquantes:
+        raise KeyError(f"Variables d'environnement BDD manquantes : {', '.join(manquantes)}")
+
+    return {
+        "host": os.getenv("DB_HOST"),
+        "database": os.getenv("DB_NAME"),
+        "user": os.getenv("DB_USER"),
+        "password": os.getenv("DB_PASSWORD"),
+        "charset": "utf8mb4",
+    }
 
 
 # ===========================================================================
@@ -67,7 +70,7 @@ def gdd_campagne(df, id_culture, annee):
 
 
 def valider_objet(objet):
-    """Vérifie un objet d'entrée (§1). Lève ValueError avec un message explicite si le contrat n'est pas respecté."""
+    """Vérifie un objet d'entrée (§1). Lève ValueError si le contrat n'est pas respecté."""
     if not isinstance(objet, dict) or "metadonnees" not in objet or "series_meteo" not in objet:
         raise ValueError("objet sans clés 'metadonnees' / 'series_meteo'")
     meta = objet["metadonnees"]
@@ -104,7 +107,7 @@ def valider_objet(objet):
 
 
 def calculer_objet(objet):
-    """Traite un objet d'entrée (1 modèle) -> dictionnaire prêt pour l'insertion en BDD (GDD uniquement)."""
+    """Traite un objet d'entrée (1 modèle) -> dictionnaire prêt pour l'insertion en BDD."""
     valider_objet(objet)
     meta = objet["metadonnees"]
     id_culture, id_horizon = meta["id_culture"], meta["id_horizon"]
@@ -113,11 +116,10 @@ def calculer_objet(objet):
     df = pd.DataFrame(objet["series_meteo"])
     df["date"] = pd.to_datetime(df["date"])
     nb_avant = len(df)
-    df = df.dropna(subset=COLONNES_GDD)  # jours avec valeur manquante ignorés
+    df = df.dropna(subset=COLONNES_GDD)
     if len(df) < nb_avant:
         print(f"  Info [{meta['nom_modele']}] : {nb_avant - len(df)} jour(s) avec valeur manquante ignoré(s).")
 
-    # Calcul année par année, puis moyenne sur les 10 campagnes de l'horizon
     annuels = [gdd_campagne(df, id_culture, an) for an in range(an_debut, an_fin + 1)]
     gdd_moyen = round(float(np.mean(annuels)), 1)
 
@@ -145,6 +147,9 @@ def valider_analyse(objets):
         raise ValueError(f"modèle présent en double : {modeles}")
 
 
+# ===========================================================================
+# Accès Base de Données (Fact_Indicateur)
+# ===========================================================================
 def enregistrer_en_bdd(lignes_fact):
     """Insère ou met à jour les résultats dans la table Fact_Indicateur."""
     if not lignes_fact:
@@ -167,7 +172,7 @@ def enregistrer_en_bdd(lignes_fact):
             verdict = VALUES(verdict)
     """
 
-    conn = mysql.connector.connect(**DB_CONFIG)
+    conn = mysql.connector.connect(**get_db_config())
     try:
         with conn.cursor() as cursor:
             cursor.executemany(sql, lignes_fact)
@@ -176,9 +181,6 @@ def enregistrer_en_bdd(lignes_fact):
         conn.close()
 
 
-# ===========================================================================
-# Restitution depuis la BDD : Tableau console + Graphique d'évolution (sans fichier)
-# ===========================================================================
 def charger_donnees_culture(id_culture, code_insee=None):
     """Récupère toutes les lignes de Fact_Indicateur pour une culture (et éventuellement une commune)."""
     sql = """
@@ -192,7 +194,7 @@ def charger_donnees_culture(id_culture, code_insee=None):
         params.append(str(code_insee))
     sql += " ORDER BY code_insee, id_horizon, id_modele"
 
-    conn = mysql.connector.connect(**DB_CONFIG)
+    conn = mysql.connector.connect(**get_db_config())
     try:
         with conn.cursor(dictionary=True) as cursor:
             cursor.execute(sql, params)
@@ -201,82 +203,29 @@ def charger_donnees_culture(id_culture, code_insee=None):
         conn.close()
 
 
-def restituer_evolution_bdd(id_culture, code_insee=None):
-    """Affiche le tableau complet et le graphique d'évolution du GDD depuis la base de données."""
+def afficher_tableau_bdd(id_culture, code_insee=None):
+    """Affiche le tableau récapitulatif d'évolution du GDD en console."""
     lignes_bdd = charger_donnees_culture(id_culture, code_insee)
     if not lignes_bdd:
         print("Aucune donnée trouvée en base pour cette culture.")
         return
 
     cult = CULTURES[id_culture]
-
-    # 1. Construction et affichage du tableau récapitulatif
     lignes_tableau = []
     for l in lignes_bdd:
         an_deb, an_fin = HORIZONS[l["id_horizon"]]
-        gdd = float(l["gdd_cumul_moyen"])
         lignes_tableau.append({
             "Commune": l["code_insee"],
             "Culture": cult["nom"],
             "Horizon": f"{an_deb}-{an_fin}",
-            "id_horizon": l["id_horizon"],
             "Modèle": MODELES_INV.get(l["id_modele"], f"Modèle {l['id_modele']}"),
-            "GDD cumulé moyen (°C·j)": gdd,
-            "Seuil maturité (°C·j)": cult["gdd_mat"],
-            "Atteint": "Oui" if gdd >= cult["gdd_mat"] else "Non",
+            "GDD cumulé moyen (°C·j)": float(l["gdd_cumul_moyen"]),
         })
 
     df_res = pd.DataFrame(lignes_tableau)
-    print("\n=== Évolution en base de données (Tableau) ===")
-    print(df_res.drop(columns=["id_horizon"]).to_string(index=False))
-    print("=" * 45 + "\n")
-
-    # 2. Graphique d'évolution par horizon et par modèle (affichage direct sans création de fichier)
-    # Si plusieurs communes existent en base pour cette culture, on regroupe par (Commune, Modèle)
-    horizons_presents = sorted(df_res["id_horizon"].unique())
-    labels_horizons = [f"{HORIZONS[h][0]}-{HORIZONS[h][1]}" for h in horizons_presents]
-
-    fig, ax = plt.subplots(figsize=(8, 4.8))
-    couleurs = ["#2e86de", "#10ac84", "#ff9f43", "#5f27cd"]
-
-    groupes = list(df_res.groupby(["Commune", "Modèle"]))
-    for idx, ((comm, mod), grp) in enumerate(groupes):
-        grp_trie = grp.sort_values("id_horizon")
-        x_vals = [f"{HORIZONS[h][0]}-{HORIZONS[h][1]}" for h in grp_trie["id_horizon"]]
-        y_vals = grp_trie["GDD cumulé moyen (°C·j)"].tolist()
-
-        etiquette = f"{mod} ({comm})" if code_insee is None and df_res["Commune"].nunique() > 1 else mod
-        couleur = couleurs[idx % len(couleurs)]
-
-        ax.plot(x_vals, y_vals, marker="o", linewidth=2.2, markersize=7, color=couleur, label=etiquette, zorder=3)
-
-        # Affichage de la valeur au-dessus de chaque point
-        for x, y in zip(x_vals, y_vals):
-            ax.annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, 8),
-                        ha="center", fontweight="bold", fontsize=9, color=couleur)
-
-    # Ligne horizontale pour le seuil de maturité
-    seuil_mat = cult["gdd_mat"]
-    ax.axhline(seuil_mat, color="#ee5253", linestyle="--", linewidth=1.8, zorder=2,
-               label=f"Seuil maturité ({seuil_mat:.0f} °C·j)")
-
-    # Forcer l'ordre chronologique des horizons sur l'axe X
-    ax.set_xticks(range(len(labels_horizons)))
-    ax.set_xticklabels(labels_horizons)
-
-    titre_commune = f"Commune {code_insee}" if code_insee else "Toutes communes"
-    ax.set_title(f"Évolution du GDD cumulé moyen — {cult['nom']}\n({titre_commune})")
-    ax.set_xlabel("Horizon climatique")
-    ax.set_ylabel("GDD cumulé moyen (°C·j)")
-
-    toutes_valeurs = df_res["GDD cumulé moyen (°C·j)"].tolist() + [seuil_mat]
-    ax.set_ylim(min(toutes_valeurs) * 0.85, max(toutes_valeurs) * 1.12)
-    ax.grid(True, linestyle=":", alpha=0.6, zorder=0)
-    ax.legend()
-
-    plt.tight_layout()
-    plt.show()
-    plt.close(fig)
+    print("\n=== Évolution du GDD en base de données ===")
+    print(df_res.to_string(index=False))
+    print("=" * 42 + "\n")
 
 
 def calculer_et_inserer(chemin_entree, verbeux=True):
@@ -290,30 +239,11 @@ def calculer_et_inserer(chemin_entree, verbeux=True):
 
     if verbeux:
         print(f"{len(objets)} objet(s) lu(s) dans '{chemin_entree}' -> inséré(s)/mis à jour dans 'Fact_Indicateur'.")
-        # On récupère la culture et la commune traitées pour afficher toute leur évolution en BDD
-        id_culture = lignes_fact[0]["id_culture"]
-        code_insee = lignes_fact[0]["code_insee"]
-        restituer_evolution_bdd(id_culture=id_culture, code_insee=code_insee)
+        afficher_tableau_bdd(
+            id_culture=lignes_fact[0]["id_culture"],
+            code_insee=lignes_fact[0]["code_insee"],
+        )
     return objets, lignes_fact
-
-
-# ===========================================================================
-# Tests mis en commentaire
-# ===========================================================================
-"""
-def _df(lignes):
-    df = pd.DataFrame(lignes, columns=["date", "t_min", "t_max"])
-    df["date"] = pd.to_datetime(df["date"])
-    return df
-
-def test_gdd_calcul_a_la_main():
-    df = _df([("2044-12-10", 0.0, 10.0), ("2044-12-11", 4.0, 12.0), ("2044-12-12", -6.0, 2.0)])
-    assert gdd_campagne(df, 1, 2045) == 13.0
-
-def test_gdd_mais_plafonne_a_30():
-    df = _df([("2045-06-01", 10.0, 40.0)])
-    assert gdd_campagne(df, 3, 2045) == 14.0
-"""
 
 
 def main(argv):
