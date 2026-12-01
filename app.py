@@ -1,35 +1,18 @@
 import os
 import uuid
+from dotenv import load_dotenv
 from flask import Flask, render_template, request, session
+import mysql.connector
 
 from controllers.api_client import get_weather_series
+from models.db import charger_referentiels, enregistrer_faits, lire_faits
 from models.indicateurs import calculer_objet
+
+load_dotenv()
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'cle-dev-locale-a-remplacer')
 application = app
-
-# Référentiels temporaires (remplacés par MySQL dès que DATA peuple les dimensions)
-COMMUNES = {
-    '21231': {'nom': 'Dijon', 'latitude': 47.32, 'longitude': 5.04},
-    '67482': {'nom': 'Strasbourg', 'latitude': 48.5734, 'longitude': 7.7521},
-    '59350': {'nom': 'Lille', 'latitude': 50.6292, 'longitude': 3.0573},
-    '35238': {'nom': 'Rennes', 'latitude': 48.1173, 'longitude': -1.6778},
-}
-
-CULTURES = {
-    1: {'nom': 'Blé tendre (hiver)', 'gdd_maturite_cj': 2150, 'seuil_gel_c': -4, 'besoin_eau_mm': 450, 'seuil_stress_c': 30},
-    2: {'nom': 'Colza (hiver)', 'gdd_maturite_cj': 2200, 'seuil_gel_c': -4, 'besoin_eau_mm': 450, 'seuil_stress_c': 27},
-    3: {'nom': 'Maïs grain', 'gdd_maturite_cj': 1600, 'seuil_gel_c': 0, 'besoin_eau_mm': 550, 'seuil_stress_c': 35},
-    4: {'nom': 'Pomme de terre', 'gdd_maturite_cj': 1500, 'seuil_gel_c': -1, 'besoin_eau_mm': 600, 'seuil_stress_c': 28},
-    5: {'nom': 'Vigne (raisin de cuve)', 'gdd_maturite_cj': 1300, 'seuil_gel_c': -2, 'besoin_eau_mm': 400, 'seuil_stress_c': 35},
-}
-
-HORIZONS = {
-    1: {'label': '2020-2029', 'libelle_ihm': '2020 - 2029 (Actuel)', 'annee_debut': 2020, 'annee_fin': 2029},
-    2: {'label': '2030-2039', 'libelle_ihm': '2030 - 2039 (Horizon 2030)', 'annee_debut': 2030, 'annee_fin': 2039},
-    3: {'label': '2040-2049', 'libelle_ihm': '2040 - 2049 (Horizon 2040)', 'annee_debut': 2040, 'annee_fin': 2049},
-}
 
 PRIORITE_VERDICT = {'VIABLE': 0, 'A_RISQUE': 1, 'NON_VIABLE': 2}
 LABELS_VERDICT = {
@@ -39,30 +22,31 @@ LABELS_VERDICT = {
 }
 
 
-def synthetiser_modeles(resultats: list[dict]) -> dict:
-    """Agrège les 2 modèles : moyenne, marge ±|v1-v2|/2 et verdict par précaution."""
-    ind1 = resultats[0]['indicateurs_calcules']
-    ind2 = resultats[1]['indicateurs_calcules']
+def synthetiser_modeles(lignes_bdd: list[dict]) -> dict:
+    """Agrège les 2 lignes relues depuis Fact_Indicateur : moyenne, marge ±|v1-v2|/2 et verdict."""
+    m1, m2 = lignes_bdd[0], lignes_bdd[1]
 
     def stats(cle: str) -> dict:
-        v1, v2 = ind1[cle], ind2[cle]
+        v1, v2 = m1[cle], m2[cle]
         return {
             'moyenne': round((v1 + v2) / 2.0, 1),
             'marge': round(abs(v1 - v2) / 2.0, 1),
         }
 
-    v1_verdict = resultats[0]['verdict']
-    v2_verdict = resultats[1]['verdict']
+    v1_verdict = m1['verdict']
+    v2_verdict = m2['verdict']
     verdict_global = max([v1_verdict, v2_verdict], key=lambda v: PRIORITE_VERDICT.get(v, 1))
     titre, badge = LABELS_VERDICT.get(verdict_global, ('Culture à risque', 'À RISQUE'))
+
+    verdicts_par_modele = {row['nom_modele']: row['verdict'] for row in lignes_bdd}
 
     return {
         'verdict_code': verdict_global,
         'verdict_titre': titre,
         'verdict_badge': badge,
         'divergence': v1_verdict != v2_verdict,
-        'verdict_mri': v1_verdict,
-        'verdict_ec': v2_verdict,
+        'verdict_mri': verdicts_par_modele.get('MRI_AGCM3_2_S', v1_verdict),
+        'verdict_ec': verdicts_par_modele.get('EC_Earth3P_HR', v2_verdict),
         'gel': stats('nb_jours_gel'),
         'gdd': stats('gdd_cumul_moyen'),
         'stress': stats('nb_jours_stress_th'),
@@ -75,7 +59,13 @@ def home():
     if 'id_session' not in session:
         session['id_session'] = str(uuid.uuid4())
 
-    selection = {'code_insee': '21231', 'id_culture': 1, 'id_horizon': 3}
+    communes, cultures, horizons = charger_referentiels()
+
+    selection = {
+        'code_insee': '21231' if '21231' in communes else next(iter(communes)),
+        'id_culture': 1 if 1 in cultures else next(iter(cultures)),
+        'id_horizon': 3 if 3 in horizons else next(iter(horizons)),
+    }
     synthese = None
     contexte = None
     erreur = None
@@ -95,7 +85,7 @@ def home():
                 erreur = "Paramètres invalides : les valeurs sélectionnées sont incorrectes."
                 id_culture = id_horizon = None
 
-            if not erreur and (code_insee not in COMMUNES or id_culture not in CULTURES or id_horizon not in HORIZONS):
+            if not erreur and (code_insee not in communes or id_culture not in cultures or id_horizon not in horizons):
                 erreur = "Sélection inconnue : veuillez utiliser les choix proposés dans le formulaire."
 
             if not erreur:
@@ -104,9 +94,9 @@ def home():
                     'id_culture': id_culture,
                     'id_horizon': id_horizon,
                 }
-                commune = COMMUNES[code_insee]
-                culture = CULTURES[id_culture]
-                horizon = HORIZONS[id_horizon]
+                commune = communes[code_insee]
+                culture = cultures[id_culture]
+                horizon = horizons[id_horizon]
 
                 start_date = f"{horizon['annee_debut'] - 1}-08-01"
                 end_date = f"{horizon['annee_fin']}-12-31"
@@ -137,20 +127,29 @@ def home():
                             calculer_objet(obj, id_fait=idx)
                             for idx, obj in enumerate(payloads, start=1)
                         ]
-                        synthese = synthetiser_modeles(resultats)
-                        contexte = {
-                            'commune': commune,
-                            'culture': culture,
-                            'horizon': horizon,
-                        }
+                        enregistrer_faits(resultats, session['id_session'])
+                        lignes_bdd = lire_faits(code_insee, id_culture, id_horizon)
+
+                        if len(lignes_bdd) < 2:
+                            erreur = "Impossible de relire les résultats enregistrés en base de données."
+                        else:
+                            synthese = synthetiser_modeles(lignes_bdd)
+                            contexte = {
+                                'commune': commune,
+                                'culture': culture,
+                                'horizon': horizon,
+                            }
                     except (ValueError, KeyError):
                         erreur = "Les données reçues sont invalides pour calculer les indicateurs agronomiques."
+                    except mysql.connector.Error as e:
+                        print(f"Erreur MySQL : {e}")
+                        erreur = "Erreur lors de l'enregistrement ou de la lecture en base de données."
 
     return render_template(
         'index.html',
-        communes=COMMUNES,
-        cultures=CULTURES,
-        horizons=HORIZONS,
+        communes=communes,
+        cultures=cultures,
+        horizons=horizons,
         selection=selection,
         synthese=synthese,
         contexte=contexte,
