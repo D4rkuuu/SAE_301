@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import time
 import uuid
 import requests
 from dotenv import load_dotenv
@@ -9,6 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 MODELES = ["MRI_AGCM3_2_S", "EC_Earth3P_HR"]
+TTL_CACHE_SECONDES = 86400  # 24h = temps de la duree de vie d'un fichier cache
 
 RACINE_PROJET = Path(__file__).resolve().parent.parent
 DOSSIER_CACHE_DEFAUT = RACINE_PROJET / "data" / "cache"
@@ -34,13 +36,19 @@ def lire_cache(
     id_culture: int,
     id_horizon: int,
     dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
+    ttl_secondes: int | None = TTL_CACHE_SECONDES,
 ) -> list[dict] | None:
-    """Lit la liste complète des modèles en cache (format series-exemple.json) si présente."""
+    """Lit la liste complète des modèles en cache si présente et non expirée (24h)."""
     cle = construire_cle_cache(code_insee, id_culture, id_horizon)
     fichier = Path(dossier_cache) / f"{cle}.json"
     if not fichier.exists():
         return None
     try:
+        if ttl_secondes is not None:
+            age = time.time() - fichier.stat().st_mtime
+            if age > ttl_secondes:
+                fichier.unlink(missing_ok=True)
+                return None
         data = json.loads(fichier.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return None
@@ -198,17 +206,19 @@ def get_weather_series(
     horizon: str,
     id_session: str | None = None,
     dossier_cache: str | Path = DOSSIER_CACHE_DEFAUT,
+    ttl_secondes: int | None = TTL_CACHE_SECONDES,
 ) -> list[dict]:
     """
 1. Cherche dans data/cache/<hash>.json (liste complète des modèles).
-2. Si présent, renvoie directement les données sans appeler l'API.
-3. Sinon, appelle l'API, formate, enregistre le tout dans 1 seul fichier cache et le renvoie.
+2. Si présent et non expiré (< 24h), renvoie directement les données sans appeler l'API.
+3. Si absent ou expiré (> 24h, supprimé par lire_cache), appelle l'API, formate, enregistre le tout dans 1 seul fichier cache et le renvoie.
     """
     en_cache = lire_cache(
         code_insee=code_insee,
         id_culture=id_culture,
         id_horizon=id_horizon,
         dossier_cache=dossier_cache,
+        ttl_secondes=ttl_secondes,
     )
     if en_cache is not None:
         return en_cache
