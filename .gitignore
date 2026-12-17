@@ -1,4 +1,5 @@
 .env
+<<<<<<< HEAD
 .env.*
 *.env
 
@@ -21,3 +22,7 @@ journal_ia.md
 *.json
 
 data/cache/
+=======
+__pycache__/
+*.py[cod]
+>>>>>>> origin/dev_david
