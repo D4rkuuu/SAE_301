@@ -16,3 +16,8 @@ instance/
 .DS_Store
 .vscode/
 .idea/
+
+journal_ia.md
+*.json
+
+data/cache/
