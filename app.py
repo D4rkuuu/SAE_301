@@ -54,6 +54,79 @@ def synthetiser_modeles(lignes_bdd: list[dict]) -> dict:
     }
 
 
+def construire_payload_chartjs(
+    lignes_bdd: list[dict],
+    culture: dict,
+    horizons: dict,
+    id_horizon_courant: int,
+) -> dict:
+    """Prépare les séries multi-modèles par horizon pour Chart.js."""
+    horizons_ordonnes = []
+    horizon_labels = {}
+
+    for row in lignes_bdd:
+        h_id = row.get('id_horizon', id_horizon_courant)
+        if h_id not in horizon_labels:
+            horizons_ordonnes.append(h_id)
+            h_meta = horizons.get(h_id, {})
+            horizon_labels[h_id] = (
+                row.get('label_horizon')
+                or h_meta.get('label')
+                or h_meta.get('libelle_ihm')
+                or f"Horizon {h_id}"
+            )
+
+    modeles = sorted({row['nom_modele'] for row in lignes_bdd if row.get('nom_modele')})
+    palette = [
+        {'border': '#2e86de', 'bg': 'rgba(46, 134, 222, 0.15)'},
+        {'border': '#10ac84', 'bg': 'rgba(16, 172, 132, 0.15)'},
+        {'border': '#ff9f43', 'bg': 'rgba(255, 159, 67, 0.15)'},
+    ]
+
+    index_map = {
+        (row['nom_modele'], row.get('id_horizon', id_horizon_courant)): row
+        for row in lignes_bdd
+    }
+
+    def serie_pour_indicateur(champ: str) -> list[dict]:
+        datasets = []
+        for idx, mod in enumerate(modeles):
+            couleurs = palette[idx % len(palette)]
+            data = [
+                index_map[(mod, h_id)].get(champ)
+                if (mod, h_id) in index_map
+                else None
+                for h_id in horizons_ordonnes
+            ]
+            datasets.append({
+                'label': mod,
+                'data': data,
+                'borderColor': couleurs['border'],
+                'backgroundColor': couleurs['bg'],
+                'tension': 0.25,
+                'pointRadius': 4,
+            })
+        return datasets
+
+    seuil_gdd = culture.get('gdd_maturite_cj')
+    if seuil_gdd is None:
+        seuil_gdd = 1500
+
+    return {
+        'labels': [horizon_labels[h_id] for h_id in horizons_ordonnes],
+        'seuils': {
+            'gdd': seuil_gdd,
+            'gel': 0,
+            'stress': 0,
+            'bilan': 0,
+        },
+        'series': {
+            'gdd': serie_pour_indicateur('gdd_cumul_moyen'),
+            'gel': serie_pour_indicateur('nb_jours_gel'),
+            'stress': serie_pour_indicateur('nb_jours_stress_th'),
+            'bilan': serie_pour_indicateur('bilan_hydrique_mm'),
+        },
+    }
 @app.route('/', methods=['GET', 'POST'])
 def home():
     if 'id_session' not in session:
@@ -69,6 +142,7 @@ def home():
     synthese = None
     contexte = None
     erreur = None
+    chart_payload = None
 
     if request.method == 'POST':
         code_insee = (request.form.get('code_insee') or '').strip()
@@ -139,6 +213,15 @@ def home():
                                 'culture': culture,
                                 'horizon': horizon,
                             }
+                            try:
+                                chart_payload = construire_payload_chartjs(
+                                    lignes_bdd=lignes_bdd,
+                                    culture=culture,
+                                    horizons=horizons,
+                                    id_horizon_courant=id_horizon,
+                                )
+                            except Exception as e:
+                                app.logger.warning("Impossible de préparer le payload Chart.js : %s", e)
                     except (ValueError, KeyError):
                         erreur = "Les données reçues sont invalides pour calculer les indicateurs agronomiques."
                     except mysql.connector.Error as e:
@@ -154,6 +237,7 @@ def home():
         synthese=synthese,
         contexte=contexte,
         erreur=erreur,
+        chart_payload=chart_payload,
     )
 
 
