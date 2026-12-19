@@ -1,10 +1,24 @@
+import logging
 import os
 import uuid
 from dotenv import load_dotenv
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 import mysql.connector
+import requests
 
 from controllers.api_client import get_weather_series
+
+try:
+    from controllers.api_client import ApiClientError
+except ImportError:  # repli si api_client.py n'expose pas encore la classe
+    class ApiClientError(Exception):
+        def __init__(self, code: str, user_message: str, status_code: int | None = None, retryable: bool = False):
+            super().__init__(user_message)
+            self.code = code
+            self.user_message = user_message
+            self.status_code = status_code
+            self.retryable = retryable
+
 from models.db import charger_referentiels, enregistrer_faits, lire_faits
 from models.indicateurs import calculer_objet
 
@@ -13,6 +27,7 @@ load_dotenv()
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'cle-dev-locale-a-remplacer')
 application = app
+logger = app.logger
 
 PRIORITE_VERDICT = {'VIABLE': 0, 'A_RISQUE': 1, 'NON_VIABLE': 2}
 LABELS_VERDICT = {
@@ -20,6 +35,64 @@ LABELS_VERDICT = {
     'A_RISQUE': ('Culture à risque', 'À RISQUE'),
     'NON_VIABLE': ('Culture non viable', 'NON VIABLE'),
 }
+
+
+def _formater_erreur_api(exc: Exception) -> tuple[str, int]:
+    """Retourne (message_utilisateur, niveau_log) sans exposer de détails internes."""
+    if isinstance(exc, ApiClientError):
+        niveau = logging.ERROR if exc.code in {'server_error'} else logging.WARNING
+        return exc.user_message, niveau
+
+    if isinstance(exc, requests.Timeout):
+        return (
+            "Le service météo Open-Meteo a mis trop de temps à répondre (timeout). Réessayez dans un instant.",
+            logging.WARNING,
+        )
+
+    if isinstance(exc, requests.ConnectionError):
+        return (
+            "Impossible de joindre le service météo Open-Meteo (problème réseau). Réessayez plus tard.",
+            logging.WARNING,
+        )
+
+    if isinstance(exc, requests.HTTPError):
+        status = exc.response.status_code if exc.response is not None else None
+        if status == 429:
+            return (
+                "Limite de requêtes Open-Meteo atteinte (429). Patientez un moment avant de relancer l'analyse.",
+                logging.WARNING,
+            )
+        if status is not None and status >= 500:
+            return (
+                f"Le service météo Open-Meteo rencontre une erreur temporaire ({status}). Réessayez plus tard.",
+                logging.ERROR,
+            )
+        if status is not None and status >= 400:
+            return (
+                f"La requête envoyée au service météo a été refusée ({status}).",
+                logging.WARNING,
+            )
+        return (
+            "Erreur HTTP reçue depuis le service météo Open-Meteo.",
+            logging.WARNING,
+        )
+
+    if isinstance(exc, requests.RequestException):
+        return (
+            "Erreur de communication avec l'API météo Open-Meteo.",
+            logging.ERROR,
+        )
+
+    if isinstance(exc, (ValueError, KeyError, TypeError)):
+        return (
+            "Les données météo reçues sont invalides ou incomplètes.",
+            logging.WARNING,
+        )
+
+    return (
+        "Les données climatiques Open-Meteo sont momentanément indisponibles.",
+        logging.ERROR,
+    )
 
 
 def synthetiser_modeles(lignes_bdd: list[dict]) -> dict:
@@ -127,6 +200,8 @@ def construire_payload_chartjs(
             'bilan': serie_pour_indicateur('bilan_hydrique_mm'),
         },
     }
+
+
 @app.route('/', methods=['GET', 'POST'])
 def home():
     if 'id_session' not in session:
@@ -143,6 +218,7 @@ def home():
     contexte = None
     erreur = None
     chart_payload = None
+    source_donnees = None
 
     if request.method == 'POST':
         code_insee = (request.form.get('code_insee') or '').strip()
@@ -175,8 +251,9 @@ def home():
                 start_date = f"{horizon['annee_debut'] - 1}-08-01"
                 end_date = f"{horizon['annee_fin']}-12-31"
 
+                payloads = []
                 try:
-                    payloads = get_weather_series(
+                    resultat_api = get_weather_series(
                         lat=commune['latitude'],
                         lon=commune['longitude'],
                         start_date=start_date,
@@ -188,11 +265,44 @@ def home():
                         horizon=horizon['label'],
                         id_session=session['id_session'],
                     )
-                except ValueError:
-                    payloads = []
+                    # Compatibilité : accepte soit une liste directe, soit un dict {"data": ..., "source": ...}
+                    if isinstance(resultat_api, dict):
+                        payloads = resultat_api.get('data') or []
+                        source_donnees = resultat_api.get('source')
+                    else:
+                        payloads = resultat_api
+                        source_donnees = 'live'
+                except ApiClientError as exc:
+                    erreur, log_level = _formater_erreur_api(exc)
+                    logger.log(
+                        log_level,
+                        "ApiClientError (%s, status=%s, retryable=%s, commune=%s) : %s",
+                        exc.code,
+                        exc.status_code,
+                        exc.retryable,
+                        code_insee,
+                        exc,
+                    )
+                except ValueError as exc:
+                    logger.warning("Coordonnées ou paramètres API invalides (%s) : %s", code_insee, exc)
                     erreur = "Coordonnées GPS invalides pour la commune sélectionnée."
+                except (
+                    requests.Timeout,
+                    requests.ConnectionError,
+                    requests.HTTPError,
+                    requests.RequestException,
+                    KeyError,
+                    TypeError,
+                ) as exc:
+                    erreur, log_level = _formater_erreur_api(exc)
+                    logger.log(log_level, "Erreur API Open-Meteo (%s) : %s", code_insee, exc)
 
-                if not erreur and len(payloads) < 2:
+                if not erreur and (not isinstance(payloads, list) or len(payloads) < 2):
+                    logger.warning(
+                        "Réponse API incomplète pour %s (nb_series=%s)",
+                        code_insee,
+                        len(payloads) if isinstance(payloads, list) else 0,
+                    )
                     erreur = "Les données climatiques Open-Meteo sont indisponibles ou incomplètes. Réessayez dans quelques instants."
 
                 if not erreur:
@@ -221,11 +331,12 @@ def home():
                                     id_horizon_courant=id_horizon,
                                 )
                             except Exception as e:
-                                app.logger.warning("Impossible de préparer le payload Chart.js : %s", e)
-                    except (ValueError, KeyError):
+                                logger.warning("Impossible de préparer le payload Chart.js : %s", e)
+                    except (ValueError, KeyError) as exc:
+                        logger.warning("Payload météo inexploitable pour calcul : %s", exc)
                         erreur = "Les données reçues sont invalides pour calculer les indicateurs agronomiques."
                     except mysql.connector.Error as e:
-                        print(f"Erreur MySQL : {e}")
+                        logger.error("Erreur MySQL : %s", e)
                         erreur = "Erreur lors de l'enregistrement ou de la lecture en base de données."
 
     return render_template(
@@ -238,6 +349,7 @@ def home():
         contexte=contexte,
         erreur=erreur,
         chart_payload=chart_payload,
+        source_donnees=source_donnees,
     )
 
 
