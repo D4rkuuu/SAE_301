@@ -1,7 +1,7 @@
 import os
 import uuid
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, session
+from flask import Flask, flash, redirect, render_template, request, session, url_for
 import mysql.connector
 
 from controllers.api_client import get_weather_series
@@ -160,6 +160,13 @@ def home():
 @app.route('/mentions-legales')
 def mentions_legales():
     return render_template('mentions_legales.html')
+
+
+@app.route('/effacer-session', methods=['POST'])
+def effacer_session():
+    session.clear()
+    flash("Votre session a bien été supprimée.")
+    return redirect(url_for('mentions_legales'))
 
 
 @app.errorhandler(404)

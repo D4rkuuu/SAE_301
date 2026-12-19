@@ -447,3 +447,20 @@ footer a:hover {
         padding: 16px;
     }
 }
+
+.toast {
+  position: fixed;
+  bottom: 55px;
+  right: 10px;
+  background-color: #1f3b2c;
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  font-size: 0.95rem;
+  z-index: 1000;
+}
+
+.carte_mentions form {
+  margin-top: 12px;
+}
