@@ -22,7 +22,10 @@
 
         <section class="carte_mentions">
             <h2>Protection des données (RGPD)</h2>
-            <p>Cette application fonctionne sans compte utilisateur et ne collecte aucune donnée nominative (ni nom, ni adresse e-mail, ni localisation de parcelle). Un identifiant technique anonyme (UUID) est généré côté serveur uniquement pour la session de navigation et n'est croisé avec aucune identité ni adresse IP. Aucun cookie publicitaire ni traceur tiers n'est utilisé.</p>
+            <p>Cette application fonctionne sans compte utilisateur et ne collecte aucune donnée nominative (ni nom, ni adresse e-mail, ni localisation de parcelle). Un identifiant technique anonyme (UUID) est généré côté serveur uniquement pour la session de navigation et n'est croisé avec aucune identité ni adresse IP. Aucun cookie publicitaire ni traceur tiers n'est utilisé. L'identifiant de session est conservé uniquement pendant la session de navigation en cours (jusqu'à la fermeture du navigateur ou l'effacement manuel de la session).</p>
+            <form action="{{ url_for('effacer_session') }}" method="post">
+                <button type="submit" class="btn_retour">Effacer ma session</button>
+            </form>
         </section>
 
         <section class="carte_mentions">
@@ -30,6 +33,18 @@
             <p>Projections climatiques issues d'<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> et du programme <a href="https://pcmdi.llnl.gov/CMIP6/TermsOfUse" target="_blank" rel="noopener">CMIP6 / HighResMIP</a> sous licence CC BY 4.0. Seuils agronomiques issus des instituts techniques de référence (ARVALIS, Terres Inovia, INRAE, IFV Vignevin).</p>
         </section>
     </main>
+
+    {% with messages = get_flashed_messages() %}
+        {% if messages %}
+            <div id="toast-session" class="toast">{{ messages[0] }}</div>
+            <script>
+                setTimeout(() => {
+                    const toast = document.getElementById('toast-session');
+                    if (toast) toast.remove();
+                }, 3000);
+            </script>
+        {% endif %}
+    {% endwith %}
 
     <footer>
         <p>
