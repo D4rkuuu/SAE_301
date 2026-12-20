@@ -447,3 +447,51 @@ footer a:hover {
         padding: 16px;
     }
 }
+
+.toast {
+  position: fixed;
+  bottom: 55px;
+  right: 10px;
+  background-color: #1f3b2c;
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  font-size: 0.95rem;
+  z-index: 1000;
+}
+
+.carte_mentions form {
+  margin-top: 12px;
+}
+
+.charts_grid_2x2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.chart_carte {
+    background: #fff;
+    border-radius: 10px;
+    padding: 10px 12px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+    min-width: 0;
+}
+
+.chart_carte h3 {
+    margin: 0 0 6px;
+    font-size: 0.9rem;
+}
+
+.chart_carte canvas {
+    width: 100% !important;
+    height: 220px !important;
+    max-height: 220px;
+}
+
+@media (max-width: 900px) {
+    .charts_grid_2x2 {
+        grid-template-columns: 1fr;
+    }
+}

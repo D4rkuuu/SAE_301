@@ -65,9 +65,12 @@
                     <p><strong>Impossible d'afficher l'analyse :</strong> {{ erreur }}</p>
                 </section>
             {% elif synthese and contexte %}
-                <section class="section_verdict">
+                <section class="section_verdict verdict_{{ synthese.verdict_code | lower }}">
                     <p><strong>{{ contexte.culture.nom }} à {{ contexte.commune.nom }} — Horizon {{ contexte.horizon.label }}</strong></p>
-                    <p>Le verdict global de viabilité sera disponible au prochain sprint.</p>
+                    <p><strong>{{ synthese.verdict_titre }}</strong> ({{ synthese.verdict_badge }})</p>
+                    {% if synthese.divergence %}
+                        <p>Modèles en désaccord : MRI_AGCM3_2_S = {{ synthese.verdict_mri }}, EC_Earth3P_HR = {{ synthese.verdict_ec }}</p>
+                    {% endif %}
                 </section>
             {% else %}
                 <section class="section_verdict">
@@ -76,15 +79,6 @@
             {% endif %}
 
             <section class="kpi_grid">
-                <article class="kpi_carte" id="kpi_gel">
-                    <h3>Risque de gel</h3>
-                    <p class="kpi_valeur">À venir (J4)</p>
-                    {# {% if synthese %}
-                        <p class="kpi_valeur">{{ synthese.gel.moyenne }} j/an</p>
-                        <p class="kpi_incertitude">± {{ synthese.gel.marge }} j (seuil ≤ {{ contexte.culture.seuil_gel_c }} °C, avr.–mai)</p>
-                    {% endif %} #}
-                </article>
-
                 <article class="kpi_carte" id="kpi_gdd">
                     <h3>Maturité (GDD)</h3>
                     {% if synthese %}
@@ -95,28 +89,213 @@
                     {% endif %}
                 </article>
 
+                <article class="kpi_carte" id="kpi_gel">
+                    <h3>Risque de gel</h3>
+                    {% if synthese %}
+                        <p class="kpi_valeur">{{ synthese.gel.moyenne }} j/an</p>
+                        <p class="kpi_incertitude">± {{ synthese.gel.marge }} j (seuil ≤ {{ contexte.culture.seuil_gel_c }} °C, avr.–mai)</p>
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
+                </article>
+
                 <article class="kpi_carte" id="kpi_stress">
                     <h3>Stress thermique</h3>
-                    <p class="kpi_valeur">À venir (J4)</p>
-                    {# {% if synthese %}
+                    {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.stress.moyenne }} j/an</p>
                         <p class="kpi_incertitude">± {{ synthese.stress.marge }} j (seuil ≥ {{ contexte.culture.seuil_stress_c }} °C, juin–août)</p>
-                    {% endif %} #}
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
                 </article>
 
                 <article class="kpi_carte" id="kpi_eau">
                     <h3>Bilan hydrique</h3>
-                    <p class="kpi_valeur">À venir (J4)</p>
-                    {# {% if synthese %}
+                    {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.bilan.moyenne }} mm</p>
                         <p class="kpi_incertitude">± {{ synthese.bilan.marge }} mm (besoin : {{ contexte.culture.besoin_eau_mm }} mm, Hargreaves)</p>
-                    {% endif %} #}
+                    {% else %}
+                        <p class="kpi_valeur">—</p>
+                    {% endif %}
                 </article>
             </section>
 
             <section class="section_courbe">
-                <!--<p>Le profil mensuel de température et de bilan hydrique s'affichera ici après l'analyse.</p>-->
-                <p>À venir (J4)</p>
+                {% if chart_payload %}
+                    <div class="charts_grid_2x2">
+                        <div class="chart_carte">
+                            <h3>Comparaison modèles — GDD cumulé moyen</h3>
+                            <canvas id="chart_gdd"></canvas>
+                        </div>
+                        <div class="chart_carte">
+                            <h3>Comparaison modèles — Nombre de jours de gel</h3>
+                            <canvas id="chart_gel"></canvas>
+                        </div>
+                        <div class="chart_carte">
+                            <h3>Comparaison modèles — Stress thermique</h3>
+                            <canvas id="chart_stress"></canvas>
+                        </div>
+                        <div class="chart_carte">
+                            <h3>Comparaison modèles — Bilan hydrique</h3>
+                            <canvas id="chart_bilan"></canvas>
+                        </div>
+                    </div>
+
+                    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+                    <script>
+                        const PAYLOAD = {{ chart_payload | tojson }};
+
+                        const pluginSeuilEtLabels = {
+                            id: 'pluginSeuilEtLabels',
+                            beforeDatasetsDraw(chart, args, opts) {
+                                const { ctx, chartArea, scales } = chart;
+                                if (!chartArea || opts.seuil === undefined || opts.seuil === null) return;
+
+                                const yPos = scales.y.getPixelForValue(opts.seuil);
+                                const horsEchelle = yPos < chartArea.top || yPos > chartArea.bottom;
+                                const yClamped = Math.max(chartArea.top, Math.min(chartArea.bottom, yPos));
+
+                                ctx.save();
+                                ctx.beginPath();
+                                ctx.setLineDash(horsEchelle ? [2, 4] : [5, 5]);
+                                ctx.lineWidth = horsEchelle ? 1.1 : 1.6;
+                                ctx.strokeStyle = horsEchelle ? 'rgba(231, 76, 60, 0.55)' : '#e74c3c';
+                                ctx.moveTo(chartArea.left, yClamped);
+                                ctx.lineTo(chartArea.right, yClamped);
+                                ctx.stroke();
+
+                                if (horsEchelle) {
+                                    const label = yPos < chartArea.top ? `↑ ${opts.seuil}` : `↓ ${opts.seuil}`;
+                                    ctx.font = '600 9.5px system-ui, -apple-system, sans-serif';
+                                    ctx.fillStyle = '#e74c3c';
+                                    ctx.textAlign = 'right';
+                                    ctx.textBaseline = yPos < chartArea.top ? 'top' : 'bottom';
+                                    ctx.fillText(label, chartArea.right - 4, yClamped + (yPos < chartArea.top ? 3 : -3));
+                                }
+                                ctx.restore();
+                            },
+                            afterDatasetsDraw(chart) {
+                                const { ctx } = chart;
+                                const modelDatasets = chart.data.datasets.filter((ds) => !ds.isSeuil);
+                                const nbModeles = modelDatasets.length;
+
+                                ctx.save();
+                                ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
+                                ctx.textAlign = 'center';
+                                ctx.textBaseline = 'middle';
+
+                                modelDatasets.forEach((ds, mIdx) => {
+                                    const datasetIndex = chart.data.datasets.indexOf(ds);
+                                    const meta = chart.getDatasetMeta(datasetIndex);
+                                    if (meta.hidden) return;
+
+                                    const offsetX = nbModeles === 2 ? (mIdx === 0 ? -34 : 34) : 0;
+
+                                    meta.data.forEach((pt, idx) => {
+                                        const val = ds.data[idx];
+                                        if (val === null || val === undefined) return;
+
+                                        const texte = Number(val).toFixed(1);
+                                        const x = pt.x + offsetX;
+                                        const y = pt.y - 16;
+
+                                        const padX = 4;
+                                        const largeur = ctx.measureText(texte).width + padX * 2;
+                                        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+                                        ctx.fillRect(x - largeur / 2, y - 8, largeur, 16);
+
+                                        ctx.fillStyle = ds.borderColor || '#222';
+                                        ctx.fillText(texte, x, y);
+                                    });
+                                });
+                                ctx.restore();
+                            }
+                        };
+
+                        function creerGraphe(canvasId, cle, uniteTooltip, titreY, titreSeuil, valeurSeuil) {
+                            const ctx = document.getElementById(canvasId);
+                            if (!ctx) return;
+
+                            const seulPoint = PAYLOAD.labels.length === 1;
+                            const series = PAYLOAD.series[cle].map((ds) => ({
+                                ...ds,
+                                pointBackgroundColor: ds.borderColor,
+                                pointBorderColor: '#fff',
+                                pointBorderWidth: 1.5,
+                                pointRadius: seulPoint ? 5.5 : 3.5,
+                                pointHoverRadius: seulPoint ? 7 : 5,
+                                borderWidth: 2
+                            }));
+
+                            const vals = PAYLOAD.series[cle]
+                                .flatMap((ds) => ds.data)
+                                .filter((v) => v !== null && v !== undefined);
+
+                            const datasetSeuil = {
+                                label: titreSeuil,
+                                data: [],
+                                isSeuil: true,
+                                borderColor: '#e74c3c',
+                                backgroundColor: '#e74c3c',
+                                borderDash: [5, 5],
+                                borderWidth: 1.6,
+                                pointRadius: 0
+                            };
+
+                            new Chart(ctx, {
+                                type: 'line',
+                                data: {
+                                    labels: PAYLOAD.labels,
+                                    datasets: [...series, datasetSeuil]
+                                },
+                                plugins: [pluginSeuilEtLabels],
+                                options: {
+                                    responsive: true,
+                                    maintainAspectRatio: false,
+                                    layout: { padding: { top: 22, right: 12, left: 4 } },
+                                    interaction: { mode: 'nearest', intersect: true },
+                                    plugins: {
+                                        pluginSeuilEtLabels: { seuil: valeurSeuil },
+                                        legend: {
+                                            position: 'top',
+                                            align: 'end',
+                                            labels: { boxWidth: 14, boxHeight: 2, font: { size: 10 } }
+                                        },
+                                        tooltip: {
+                                            callbacks: {
+                                                label: (item) => `${item.dataset.label}: ${item.parsed.y ?? '—'} ${uniteTooltip}`
+                                            }
+                                        }
+                                    },
+                                    scales: {
+                                        x: {
+                                            offset: true,
+                                            border: { display: true, color: '#999' },
+                                            grid: { color: 'rgba(0,0,0,0.08)' },
+                                            title: { display: true, text: 'Horizon climatique', font: { size: 10.5 } }
+                                        },
+                                        y: {
+                                            border: { display: true, color: '#999' },
+                                            grid: { color: 'rgba(0,0,0,0.08)' },
+                                            suggestedMin: cle === 'gdd' ? Math.min(valeurSeuil, ...vals) : Math.min(0, valeurSeuil),
+                                            suggestedMax: cle === 'gdd' ? Math.max(...vals) : Math.max(0, valeurSeuil),
+                                            title: { display: true, text: titreY, font: { size: 10.5 } }
+                                        }
+                                    }
+                                }
+                            });
+                        }
+
+                        creerGraphe('chart_gdd', 'gdd', '°C·j', 'GDD cumulé moyen (°C·j)', `Seuil maturité (${PAYLOAD.seuils.gdd} °C·j)`, PAYLOAD.seuils.gdd);
+                        creerGraphe('chart_gel', 'gel', 'j', 'Nombre de jours de gel', 'Référence (0 j)', PAYLOAD.seuils.gel);
+                        creerGraphe('chart_stress', 'stress', 'j', 'Nombre de jours de stress thermique', 'Référence (0 j)', PAYLOAD.seuils.stress);
+                        creerGraphe('chart_bilan', 'bilan', 'mm', 'Bilan hydrique (mm)', 'Équilibre (0 mm)', PAYLOAD.seuils.bilan);
+                    </script>
+                {% else %}
+                    <div class="graph-placeholder">
+                        Aucune donnée graphique disponible pour cette sélection.
+                    </div>
+                {% endif %}
             </section>
         </main>
     </div>
