@@ -178,6 +178,14 @@ def tracer_carte(
         etiq = f"{nom} ({val:.1f})" if val is not None else f"{nom} (N/A)"
         dx, dy, ha = OFFSETS_VILLES.get(nom, (0.55, 0.25, "left"))
 
+        ax_map.set_title(
+            f"{cult['nom']} ({an_debut}-{an_fin}) — {nom_modele}\n"
+            f"Nuances : {LABEL_INDICATEUR} | Contour : verdict agronomique",
+            fontsize=11.5,
+            fontweight="bold",
+            pad=10,
+        )
+
         ax_map.annotate(
             etiq,
             xy=(lon, lat),
