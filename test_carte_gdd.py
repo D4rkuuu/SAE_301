@@ -127,8 +127,28 @@ def tracer_carte(
         except Exception:
             pass
 
+    OFFSETS_VILLES: dict[str, tuple[float, float, str]] = {
+        "Lille": (0.55, 0.45, "left"),
+        "Rennes": (-0.60, 0.55, "right"),
+        "Strasbourg": (0.60, 0.25, "left"),
+        "Dijon": (0.60, 0.35, "left"),
+        "Clermont-Ferrand": (-0.65, 0.75, "right"),
+        "Lyon": (0.65, 0.75, "left"),
+        "Briançon": (0.65, 0.15, "left"),
+        "Bordeaux": (-0.65, 0.45, "right"),
+        "Toulouse": (-0.65, -0.85, "right"),
+        "Montpellier": (0.45, -1.05, "left"),
+        "Avignon": (1.15, -0.35, "left"),
+    }
+
+    if INDICATEUR == "bilan_hydrique_mm" and vmin < 0 < vmax:
+        norm = mcolors.TwoSlopeNorm(vmin=vmin, vcenter=0.0, vmax=vmax)
+    else:
+        norm = mcolors.Normalize(vmin=vmin, vmax=vmax)
+
     for code, c in communes.items():
         lat, lon = float(c["latitude"]), float(c["longitude"])
+        nom = str(c["nom"])
         fait = faits_par_insee.get(str(code))
         val = fait.get(INDICATEUR) if fait else None
         verd = fait.get("verdict") if fait else None
@@ -142,6 +162,7 @@ def tracer_carte(
             couleur_bord = "#475569"
             alpha_zone = 0.35
 
+        # Cercle conservé tel quel
         zone = plt.Circle(
             (lon, lat),
             radius=0.45,
@@ -154,20 +175,35 @@ def tracer_carte(
         ax_map.add_patch(zone)
         ax_map.scatter(lon, lat, s=42, color=couleur_remplissage, edgecolors="#0f172a", linewidths=0.8, zorder=3)
 
-        etiq = f"{c['nom']} ({val:.1f})" if val is not None else f"{c['nom']} (N/A)"
-        ax_map.text(lon + 0.14, lat + 0.08, etiq, fontsize=7.8, fontweight="bold", zorder=4)
+        etiq = f"{nom} ({val:.1f})" if val is not None else f"{nom} (N/A)"
+        dx, dy, ha = OFFSETS_VILLES.get(nom, (0.55, 0.25, "left"))
 
-    ax_map.set_title(
-        f"{cult['nom']} ({an_debut}-{an_fin}) — {nom_modele}\n"
-        f"Nuances : {LABEL_INDICATEUR} | Contour : verdict agronomique",
-        fontsize=11.5,
-        fontweight="bold",
-        pad=10,
-    )
-    ax_map.set_xlabel("Longitude (°E)")
-    ax_map.set_ylabel("Latitude (°N)")
-    ax_map.grid(True, linestyle="--", alpha=0.3)
-
+        ax_map.annotate(
+            etiq,
+            xy=(lon, lat),
+            xytext=(lon + dx, lat + dy),
+            ha=ha,
+            va="center",
+            fontsize=7.6,
+            fontweight="bold",
+            color="#0f172a",
+            bbox=dict(
+                boxstyle="round,pad=0.18",
+                facecolor="#ffffff",
+                edgecolor="#cbd5e1",
+                alpha=0.88,
+                linewidth=0.6,
+            ),
+            arrowprops=dict(
+                arrowstyle="-",
+                color="#475569",
+                lw=0.7,
+                shrinkA=0,
+                shrinkB=6,
+            ),
+            zorder=5,
+        )
+        
     if vals:
         sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
         sm.set_array([])
