@@ -1,3 +1,12 @@
 mysql-connector-python
 python-dotenv
 matplotlib
+requests
+sys
+pandas
+json
+math
+pytest
+copy
+datetime
+pathlib
