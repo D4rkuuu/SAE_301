@@ -22,10 +22,31 @@
 
         <section class="carte_mentions">
             <h2>Protection des données (RGPD)</h2>
-            <p>Cette application fonctionne sans compte utilisateur et ne collecte aucune donnée nominative (ni nom, ni adresse e-mail, ni localisation de parcelle). Un identifiant technique anonyme (UUID) est généré côté serveur uniquement pour la session de navigation et n'est croisé avec aucune identité ni adresse IP. Aucun cookie publicitaire ni traceur tiers n'est utilisé. L'identifiant de session est conservé uniquement pendant la session de navigation en cours (jusqu'à la fermeture du navigateur ou l'effacement manuel de la session).</p>
-            <form action="{{ url_for('effacer_session') }}" method="post">
-                <button type="submit" class="btn_retour">Effacer ma session</button>
-            </form>
+            <p>Cette application fonctionne sans compte utilisateur et ne collecte aucune donnée nominative (ni nom, ni adresse e-mail, ni localisation de parcelle). Aucun cookie publicitaire ni traceur tiers n'est utilisé.</p>
+            <p>Avec votre accord, un identifiant technique anonyme (UUID) est généré côté serveur pour votre session de navigation et n'est croisé avec aucune identité ni adresse IP. En cas de refus, vos analyses restent pleinement accessibles et sont enregistrées sous l'identifiant générique <code>anonyme</code>.</p>
+
+            <p class="rgpd_statut">
+                <strong>Statut actuel de votre consentement :</strong>
+                {% if rgpd_consent == 'accepted' %}
+                    Accepté (identifiant de session anonyme actif)
+                {% elif rgpd_consent == 'refused' %}
+                    Refusé (navigation en mode strictement anonyme)
+                {% else %}
+                    Non défini (mode anonyme par défaut)
+                {% endif %}
+            </p>
+
+            <div class="rgpd_actions_mentions">
+                <form action="{{ url_for('gerer_consentement') }}" method="post" class="bandeau_rgpd_actions">
+                    <input type="hidden" name="cible" value="mentions_legales">
+                    <button type="submit" name="choix" value="accepter" class="btn_retour">Accepter la session anonyme</button>
+                    <button type="submit" name="choix" value="refuser" class="btn_secondaire">Refuser (mode anonyme)</button>
+                </form>
+
+                <form action="{{ url_for('effacer_session') }}" method="post">
+                    <button type="submit" class="btn_secondaire">Effacer ma session et réinitialiser mon choix</button>
+                </form>
+            </div>
         </section>
 
         <section class="carte_mentions">

@@ -67,7 +67,6 @@ def lire_cache(
         if ttl_secondes is not None:
             age = time.time() - fichier.stat().st_mtime
             if age > ttl_secondes:
-                fichier.unlink(missing_ok=True)
                 return None
         data = json.loads(fichier.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
@@ -187,43 +186,64 @@ def fetch_weather_data(lat: float, lon: float, start_date: str, end_date: str) -
     if api_key:
         params["apikey"] = api_key
 
-    try:
-        response = requests.get(url, params=params, timeout=10)
-        response.raise_for_status()
-        payload = response.json()
-    except requests.Timeout as exc:
-        logger.warning("Timeout Open-Meteo : %s", exc)
-        raise ApiClientError(
-            code="timeout",
-            user_message="Le service météo Open-Meteo a mis trop de temps à répondre (timeout).",
-            retryable=True,
-        ) from exc
-    except requests.ConnectionError as exc:
-        logger.warning("Erreur réseau Open-Meteo : %s", exc)
-        raise ApiClientError(
-            code="network_error",
-            user_message="Impossible de joindre le service météo Open-Meteo (problème réseau).",
-            retryable=True,
-        ) from exc
-    except requests.HTTPError as exc:
-        status = exc.response.status_code if exc.response is not None else None
-        err = _erreur_depuis_statut_http(status)
-        logger.warning("HTTPError Open-Meteo (%s) : %s", status, exc)
-        raise err from exc
-    except requests.RequestException as exc:
-        logger.error("Erreur requête Open-Meteo : %s", exc)
-        raise ApiClientError(
-            code="request_error",
-            user_message="Erreur de communication avec l'API météo Open-Meteo.",
-            retryable=True,
-        ) from exc
-    except ValueError as exc:
-        logger.warning("JSON Open-Meteo invalide : %s", exc)
-        raise ApiClientError(
-            code="invalid_json",
-            user_message="La réponse météo reçue est illisible ou mal structurée.",
-            retryable=False,
-        ) from exc
+    max_tentatives = 2
+    payload = None
+
+    for tentative in range(1, max_tentatives + 1):
+        try:
+            response = requests.get(url, params=params, timeout=(5, 25))
+            response.raise_for_status()
+            payload = response.json()
+            break
+        except requests.Timeout as exc:
+            logger.warning("Timeout Open-Meteo (tentative %d/%d) : %s", tentative, max_tentatives, exc)
+            if tentative < max_tentatives:
+                time.sleep(1.5)
+                continue
+            raise ApiClientError(
+                code="timeout",
+                user_message="Le service météo Open-Meteo a mis trop de temps à répondre (timeout).",
+                retryable=True,
+            ) from exc
+        except requests.ConnectionError as exc:
+            est_timeout = "timed out" in str(exc).lower()
+            logger.warning("Erreur réseau Open-Meteo (tentative %d/%d) : %s", tentative, max_tentatives, exc)
+            if tentative < max_tentatives:
+                time.sleep(1.5)
+                continue
+            if est_timeout:
+                raise ApiClientError(
+                    code="timeout",
+                    user_message="Le service météo Open-Meteo a mis trop de temps à répondre (timeout).",
+                    retryable=True,
+                ) from exc
+            raise ApiClientError(
+                code="network_error",
+                user_message="Impossible de joindre le service météo Open-Meteo (problème réseau).",
+                retryable=True,
+            ) from exc
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            err = _erreur_depuis_statut_http(status)
+            logger.warning("HTTPError Open-Meteo (%s, tentative %d/%d) : %s", status, tentative, max_tentatives, exc)
+            if status is not None and status >= 500 and tentative < max_tentatives:
+                time.sleep(1.5)
+                continue
+            raise err from exc
+        except requests.RequestException as exc:
+            logger.error("Erreur requête Open-Meteo : %s", exc)
+            raise ApiClientError(
+                code="request_error",
+                user_message="Erreur de communication avec l'API météo Open-Meteo.",
+                retryable=True,
+            ) from exc
+        except ValueError as exc:
+            logger.warning("JSON Open-Meteo invalide : %s", exc)
+            raise ApiClientError(
+                code="invalid_json",
+                user_message="La réponse météo reçue est illisible ou mal structurée.",
+                retryable=False,
+            ) from exc
 
     if not isinstance(payload, dict) or not payload:
         raise ApiClientError(
@@ -241,6 +261,7 @@ def fetch_weather_data(lat: float, lon: float, start_date: str, end_date: str) -
         )
 
     return payload
+
 
 
 def format_to_dev_contract(
@@ -326,10 +347,12 @@ def get_weather_series(
     ttl_secondes: int | None = TTL_CACHE_SECONDES,
 ) -> list[dict]:
     """
-1. Cherche dans data/cache/<hash>.json (liste complète des modèles).
-2. Si présent et non expiré (< 24h), renvoie directement les données sans appeler l'API.
-3. Si absent ou expiré (> 24h, supprimé par lire_cache), appelle l'API, formate, enregistre le tout dans 1 seul fichier cache et le renvoie.
-   En cas d'erreur API transitoire (429, 5xx, timeout, réseau), tente un repli sur le cache de secours si présent.
+    1. Cherche dans data/cache/<hash>.json (liste complète des modèles).
+    2. Si présent et non expiré (< 24h), renvoie directement les données sans appeler l'API.
+    3. Si absent ou expiré (> 24h, conservé pour le repli de secours), appelle l'API,
+       formate, met à jour le fichier cache et renvoie les séries.
+       En cas d'erreur API transitoire (429, 5xx, timeout, réseau), tente un repli
+       sur le cache de secours si présent.
     """
     en_cache = lire_cache(
         code_insee=code_insee,
@@ -355,14 +378,18 @@ def get_weather_series(
             latitude=lat,
             longitude=lon,
         )
-        if not formatees:
+        if len(formatees) < len(MODELES):
             raise ApiClientError(
                 code="incomplete_payload",
                 user_message="Les données climatiques Open-Meteo sont incomplètes ou vides.",
                 retryable=True,
             )
 
-        ecrire_cache(formatees, dossier_cache=dossier_cache)
+        try:
+            ecrire_cache(formatees, dossier_cache=dossier_cache)
+        except OSError as exc:
+            logger.warning("Impossible d'écrire le cache disque (%s) : %s", code_insee, exc)
+
         return formatees
     except ApiClientError as exc:
         if exc.retryable:
