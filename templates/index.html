@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Climat & Cultures — Projections 2020–2049</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 </head>
 
 <body>
@@ -61,7 +62,7 @@
 
         <main class="tableau_de_bord">
             {% if erreur %}
-                <section class="section_verdict verdict_erreur">
+                <section class="section_verdict verdict_erreur" role="alert">
                     <p><strong>Impossible d'afficher l'analyse :</strong> {{ erreur }}</p>
                 </section>
             {% elif synthese and contexte %}
@@ -78,12 +79,19 @@
                 </section>
             {% endif %}
 
+            {% if avertissement %}
+                <div class="bandeau_info" role="status">{{ avertissement }}</div>
+            {% endif %}
+
             <section class="kpi_grid">
                 <article class="kpi_carte" id="kpi_gdd">
                     <h3>Maturité (GDD)</h3>
                     {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.gdd.moyenne }} °C·j</p>
-                        <p class="kpi_incertitude">± {{ synthese.gdd.marge }} °C·j (seuil : {{ contexte.culture.gdd_maturite_cj }} °C·j)</p>
+                        <p class="kpi_incertitude">
+                            Fourchette modèles : {{ synthese.gdd.min }} – {{ synthese.gdd.max }} °C·j (± {{ synthese.gdd.marge }})<br>
+                            Seuil maturité : {{ contexte.culture.gdd_maturite_cj }} °C·j
+                        </p>
                     {% else %}
                         <p class="kpi_valeur">—</p>
                     {% endif %}
@@ -93,7 +101,10 @@
                     <h3>Risque de gel</h3>
                     {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.gel.moyenne }} j/an</p>
-                        <p class="kpi_incertitude">± {{ synthese.gel.marge }} j (seuil ≤ {{ contexte.culture.seuil_gel_c }} °C, avr.–mai)</p>
+                        <p class="kpi_incertitude">
+                            Fourchette modèles : {{ synthese.gel.min }} – {{ synthese.gel.max }} j/an (± {{ synthese.gel.marge }})<br>
+                            Seuil ≤ {{ contexte.culture.seuil_gel_c }} °C (avr.–mai)
+                        </p>
                     {% else %}
                         <p class="kpi_valeur">—</p>
                     {% endif %}
@@ -103,7 +114,10 @@
                     <h3>Stress thermique</h3>
                     {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.stress.moyenne }} j/an</p>
-                        <p class="kpi_incertitude">± {{ synthese.stress.marge }} j (seuil ≥ {{ contexte.culture.seuil_stress_c }} °C, juin–août)</p>
+                        <p class="kpi_incertitude">
+                            Fourchette modèles : {{ synthese.stress.min }} – {{ synthese.stress.max }} j/an (± {{ synthese.stress.marge }})<br>
+                            Seuil ≥ {{ contexte.culture.seuil_stress_c }} °C (juin–août)
+                        </p>
                     {% else %}
                         <p class="kpi_valeur">—</p>
                     {% endif %}
@@ -113,7 +127,10 @@
                     <h3>Bilan hydrique</h3>
                     {% if synthese %}
                         <p class="kpi_valeur">{{ synthese.bilan.moyenne }} mm</p>
-                        <p class="kpi_incertitude">± {{ synthese.bilan.marge }} mm (besoin : {{ contexte.culture.besoin_eau_mm }} mm, Hargreaves)</p>
+                        <p class="kpi_incertitude">
+                            Fourchette modèles : {{ synthese.bilan.min }} – {{ synthese.bilan.max }} mm (± {{ synthese.bilan.marge }})<br>
+                            Besoin : {{ contexte.culture.besoin_eau_mm }} mm (Hargreaves)
+                        </p>
                     {% else %}
                         <p class="kpi_valeur">—</p>
                     {% endif %}
@@ -125,19 +142,19 @@
                     <div class="charts_grid_2x2">
                         <div class="chart_carte">
                             <h3>Comparaison modèles — GDD cumulé moyen</h3>
-                            <canvas id="chart_gdd"></canvas>
+                            <canvas id="chart_gdd" aria-label="Graphique d'évolution du GDD cumulé moyen par modèle climatique"></canvas>
                         </div>
                         <div class="chart_carte">
                             <h3>Comparaison modèles — Nombre de jours de gel</h3>
-                            <canvas id="chart_gel"></canvas>
+                            <canvas id="chart_gel" aria-label="Graphique d'évolution du nombre de jours de gel par modèle climatique"></canvas>
                         </div>
                         <div class="chart_carte">
                             <h3>Comparaison modèles — Stress thermique</h3>
-                            <canvas id="chart_stress"></canvas>
+                            <canvas id="chart_stress" aria-label="Graphique d'évolution du nombre de jours de stress thermique par modèle climatique"></canvas>
                         </div>
                         <div class="chart_carte">
                             <h3>Comparaison modèles — Bilan hydrique</h3>
-                            <canvas id="chart_bilan"></canvas>
+                            <canvas id="chart_bilan" aria-label="Graphique d'évolution du bilan hydrique par modèle climatique"></canvas>
                         </div>
                     </div>
 
@@ -175,7 +192,7 @@
                                 ctx.restore();
                             },
                             afterDatasetsDraw(chart) {
-                                const { ctx } = chart;
+                                const { ctx, chartArea } = chart;
                                 const modelDatasets = chart.data.datasets.filter((ds) => !ds.isSeuil);
                                 const nbModeles = modelDatasets.length;
 
@@ -197,7 +214,7 @@
 
                                         const texte = Number(val).toFixed(1);
                                         const x = pt.x + offsetX;
-                                        const y = pt.y - 16;
+                                        const y = Math.max(chartArea.top + 10, pt.y - 16);
 
                                         const padX = 4;
                                         const largeur = ctx.measureText(texte).width + padX * 2;
@@ -277,8 +294,10 @@
                                         y: {
                                             border: { display: true, color: '#999' },
                                             grid: { color: 'rgba(0,0,0,0.08)' },
-                                            suggestedMin: cle === 'gdd' ? Math.min(valeurSeuil, ...vals) : Math.min(0, valeurSeuil),
-                                            suggestedMax: cle === 'gdd' ? Math.max(...vals) : Math.max(0, valeurSeuil),
+                                            min: (cle === 'gel' || cle === 'stress') ? 0 : undefined,
+                                            grace: '15%',
+                                            suggestedMin: cle === 'gdd' ? Math.min(valeurSeuil, ...vals) : Math.min(0, valeurSeuil, ...vals),
+                                            suggestedMax: cle === 'gdd' ? Math.max(valeurSeuil, ...vals) : Math.max(0, valeurSeuil, ...vals),
                                             title: { display: true, text: titreY, font: { size: 10.5 } }
                                         }
                                     }
@@ -287,15 +306,82 @@
                         }
 
                         creerGraphe('chart_gdd', 'gdd', '°C·j', 'GDD cumulé moyen (°C·j)', `Seuil maturité (${PAYLOAD.seuils.gdd} °C·j)`, PAYLOAD.seuils.gdd);
-                        creerGraphe('chart_gel', 'gel', 'j', 'Nombre de jours de gel', 'Référence (0 j)', PAYLOAD.seuils.gel);
-                        creerGraphe('chart_stress', 'stress', 'j', 'Nombre de jours de stress thermique', 'Référence (0 j)', PAYLOAD.seuils.stress);
-                        creerGraphe('chart_bilan', 'bilan', 'mm', 'Bilan hydrique (mm)', 'Équilibre (0 mm)', PAYLOAD.seuils.bilan);
+                        creerGraphe('chart_gel', 'gel', 'j', 'Nombre de jours de gel', `Seuil critique (${PAYLOAD.seuils.gel} j)`, PAYLOAD.seuils.gel);
+                        creerGraphe('chart_stress', 'stress', 'j', 'Nombre de jours de stress thermique', `Seuil critique (${PAYLOAD.seuils.stress} j)`, PAYLOAD.seuils.stress);
+                        creerGraphe('chart_bilan', 'bilan', 'mm', 'Bilan hydrique (mm)', `Seuil critique (${PAYLOAD.seuils.bilan} mm)`, PAYLOAD.seuils.bilan);
                     </script>
                 {% else %}
-                    <div class="graph-placeholder">
+                    <p class="graph-placeholder">
                         Aucune donnée graphique disponible pour cette sélection.
-                    </div>
+                    </p>
                 {% endif %}
+            </section>
+
+            <section class="section_carte" aria-labelledby="titre_carte_decalage">
+                <div class="carte_header">
+                    <div>
+                        <h2 id="titre_carte_decalage">Décalage des zones de culture (2020–2049)</h2>
+                        <p class="carte_sous_titre">
+                            Évolution géographique de la viabilité agronomique sur les {{ communes | length }} communes françaises (synthèse des 2 modèles CMIP6).
+                        </p>
+                    </div>
+
+                    <div class="carte_controles">
+                        <label class="carte_select_label" for="carte_select_culture">
+                            Culture :
+                            <select id="carte_select_culture">
+                                {% for id_c, cult in cultures.items() %}
+                                    <option value="{{ id_c }}" {% if id_c == selection.id_culture %}selected{% endif %}>{{ cult.nom }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+
+                        <div class="carte_horizons" role="group" aria-label="Choisir l'horizon de la carte">
+                            {% for id_h, h in horizons.items() %}
+                                <button
+                                    type="button"
+                                    class="btn_horizon_carte {% if id_h == selection.id_horizon %}actif{% endif %}"
+                                    data-horizon="{{ id_h }}"
+                                >
+                                    {{ h.label }}
+                                </button>
+                            {% endfor %}
+                            <button type="button" id="btn_animer_carte" class="btn_animer_carte">▶ Animer</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="carte_stats_barre" id="carte_stats_barre" aria-live="polite">
+                    Chargement de la carte…
+                </div>
+
+                <div id="carte_decalage" role="region" aria-label="Carte interactive de viabilité des communes"></div>
+
+                <div class="carte_legende">
+                    <span><i class="point_legende leg_viable"></i> Viable</span>
+                    <span><i class="point_legende leg_a_risque"></i> À risque</span>
+                    <span><i class="point_legende leg_non_viable"></i> Non viable</span>
+                    <span><i class="point_legende leg_divergence"></i> Modèles en désaccord</span>
+                    <span><i class="point_legende leg_non_calcule"></i> Pas encore analysée</span>
+                </div>
+
+                <div class="decalage_synthese">
+                    <h3>Synthèse du décalage nord → sud par commune</h3>
+                    <p id="decalage_resume" class="decalage_resume"></p>
+                    <div class="table_decalage_wrapper">
+                        <table class="table_decalage">
+                            <thead>
+                                <tr>
+                                    <th>Commune (Nord → Sud)</th>
+                                    {% for id_h, h in horizons.items() %}
+                                        <th>{{ h.label }}</th>
+                                    {% endfor %}
+                                </tr>
+                            </thead>
+                            <tbody id="table_decalage_body"></tbody>
+                        </table>
+                    </div>
+                </div>
             </section>
         </main>
     </div>
@@ -307,6 +393,235 @@
         </p>
         <p>Climat & Cultures — <a href="{{ url_for('mentions_legales') }}">Mentions légales et confidentialité</a></p>
     </footer>
+
+    {% if not rgpd_consent %}
+        <aside class="bandeau_rgpd" role="dialog" aria-label="Gestion du consentement RGPD">
+            <div class="bandeau_rgpd_contenu">
+                <p>
+                    <strong>Respect de votre vie privée (RGPD) :</strong>
+                    cette application ne collecte aucune donnée nominative et n'utilise aucun traceur publicitaire.
+                    Vous pouvez accepter un identifiant de session technique anonyme (UUID) ou naviguer en mode entièrement anonyme.
+                    <a href="{{ url_for('mentions_legales') }}">En savoir plus</a>.
+                </p>
+                <form action="{{ url_for('gerer_consentement') }}" method="post" class="bandeau_rgpd_actions">
+                    <input type="hidden" name="cible" value="home">
+                    <button type="submit" name="choix" value="refuser" class="btn_secondaire">Refuser</button>
+                    <button type="submit" name="choix" value="accepter" class="btn_retour">Accepter</button>
+                </form>
+            </div>
+        </aside>
+    {% endif %}
+
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        (function () {
+            const mapEl = document.getElementById('carte_decalage');
+            if (!mapEl || typeof L === 'undefined') return;
+
+            const COULEURS = {
+                VIABLE: { fill: '#059669', stroke: '#065f46', label: 'Viable' },
+                A_RISQUE: { fill: '#d97706', stroke: '#92400e', label: 'À risque' },
+                NON_VIABLE: { fill: '#dc2626', stroke: '#991b1b', label: 'Non viable' },
+                NON_CALCULE: { fill: '#cbd5e1', stroke: '#64748b', label: 'Non calculé' }
+            };
+
+            const selectCulture = document.getElementById('carte_select_culture');
+            const btnsHorizon = Array.from(document.querySelectorAll('.btn_horizon_carte'));
+            const btnAnimer = document.getElementById('btn_animer_carte');
+            const statsBarre = document.getElementById('carte_stats_barre');
+            const resumeEl = document.getElementById('decalage_resume');
+            const tableBody = document.getElementById('table_decalage_body');
+
+            const carte = L.map('carte_decalage', { scrollWheelZoom: false, zoomSnap: 0.5 }).setView([46.8, 2.4], 5.5);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 12,
+                minZoom: 5,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(carte);
+
+            const calqueMarqueurs = L.layerGroup().addTo(carte);
+
+            let donneesCarte = null;
+            let horizonActif = String({{ selection.id_horizon | tojson }});
+            let timerAnimation = null;
+
+            function esc(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function badgeHtml(code) {
+                const cfg = COULEURS[code] || COULEURS.NON_CALCULE;
+                return `<span class="badge_verdict badge_${code.toLowerCase()}">${cfg.label}</span>`;
+            }
+
+            function creerPopup(pt, culture) {
+                if (!pt.disponible) {
+                    return `
+                        <div class="popup_commune">
+                            <strong>${esc(pt.nom)}</strong><br>
+                            ${badgeHtml('NON_CALCULE')}
+                            <p style="margin-top:6px;">Combinaison pas encore enregistrée en base. Lancez l'analyse depuis le panneau de gauche pour l'ajouter.</p>
+                        </div>
+                    `;
+                }
+
+                const alerteDiv = pt.divergence
+                    ? `<p class="popup_divergence">⚠ Désaccord modèles : MRI = ${esc(pt.verdict_mri)}, EC-Earth = ${esc(pt.verdict_ec)}</p>`
+                    : '';
+
+                return `
+                    <div class="popup_commune">
+                        <strong>${esc(pt.nom)}</strong> — ${esc(culture.nom)}<br>
+                        <div style="margin:6px 0;">${badgeHtml(pt.verdict_code)}</div>
+                        ${alerteDiv}
+                        <ul>
+                            <li><strong>GDD :</strong> ${pt.gdd.moyenne} °C·j <span>(${pt.gdd.min} – ${pt.gdd.max})</span></li>
+                            <li><strong>Gel :</strong> ${pt.gel.moyenne} j/an <span>(${pt.gel.min} – ${pt.gel.max})</span></li>
+                            <li><strong>Stress th. :</strong> ${pt.stress.moyenne} j/an <span>(${pt.stress.min} – ${pt.stress.max})</span></li>
+                            <li><strong>Bilan hydr. :</strong> ${pt.bilan.moyenne} mm <span>(${pt.bilan.min} – ${pt.bilan.max})</span></li>
+                        </ul>
+                    </div>
+                `;
+            }
+
+            function afficherHorizon(idHorizon) {
+                if (!donneesCarte) return;
+                horizonActif = String(idHorizon);
+
+                btnsHorizon.forEach((btn) => {
+                    btn.classList.toggle('actif', btn.dataset.horizon === horizonActif);
+                });
+
+                const bloc = donneesCarte.par_horizon[horizonActif];
+                if (!bloc) return;
+
+                calqueMarqueurs.clearLayers();
+
+                bloc.points.forEach((pt) => {
+                    const style = COULEURS[pt.verdict_code] || COULEURS.NON_CALCULE;
+                    const marker = L.circleMarker([pt.latitude, pt.longitude], {
+                        radius: pt.disponible ? 11 : 8,
+                        fillColor: style.fill,
+                        color: pt.divergence ? '#1e293b' : style.stroke,
+                        weight: pt.divergence ? 3 : 2,
+                        dashArray: pt.divergence ? '4 3' : null,
+                        fillOpacity: pt.disponible ? 0.88 : 0.65
+                    });
+
+                    marker.bindTooltip(`${pt.nom} — ${style.label}`, { direction: 'top', offset: [0, -8] });
+                    marker.bindPopup(creerPopup(pt, donneesCarte.culture));
+                    marker.addTo(calqueMarqueurs);
+                });
+
+                const c = bloc.compteurs;
+                const hObj = donneesCarte.horizons.find((h) => String(h.id_horizon) === horizonActif);
+                const labelH = hObj ? hObj.label : '';
+
+                let resume = `
+                    <strong>${esc(donneesCarte.culture.nom)} (${esc(labelH)}) :</strong>
+                    <span class="stat_pill stat_viable">${c.VIABLE} viable(s)</span>
+                    <span class="stat_pill stat_a_risque">${c.A_RISQUE} à risque</span>
+                    <span class="stat_pill stat_non_viable">${c.NON_VIABLE} non viable(s)</span>
+                `;
+                if (c.NON_CALCULE > 0) {
+                    resume += ` <span class="stat_pill stat_neutre">${c.NON_CALCULE} non calculée(s)</span>`;
+                }
+                statsBarre.innerHTML = resume;
+            }
+
+            function afficherMatrice() {
+                if (!donneesCarte) return;
+                const horizons = donneesCarte.horizons;
+
+                tableBody.innerHTML = donneesCarte.matrice.map((ligne) => {
+                    const cells = horizons.map((h) => {
+                        const code = ligne.verdicts[String(h.id_horizon)] || 'NON_CALCULE';
+                        return `<td>${badgeHtml(code)}</td>`;
+                    }).join('');
+                    const cls = ligne.changement ? ' class="ligne_bascule"' : '';
+                    return `<tr${cls}><td><strong>${esc(ligne.nom)}</strong></td>${cells}</tr>`;
+                }).join('');
+
+                const morceaux = [];
+                if (donneesCarte.decalage_km_nord !== null) {
+                    const km = donneesCarte.decalage_km_nord;
+                    if (km > 0) {
+                        morceaux.push(`Décalage moyen de la zone viable vers le nord : <strong>+${km} km</strong> entre 2020–2029 et 2040–2049.`);
+                    } else if (km < 0) {
+                        morceaux.push(`Décalage moyen de la zone viable vers le sud : <strong>${km} km</strong> entre 2020–2029 et 2040–2049.`);
+                    } else {
+                        morceaux.push(`Latitude moyenne de la zone viable stable entre 2020–2029 et 2040–2049.`);
+                    }
+                }
+                if (donneesCarte.bascules.length > 0) {
+                    const liste = donneesCarte.bascules
+                        .map((b) => {
+                            const lblDe = (COULEURS[b.de] || COULEURS.NON_CALCULE).label;
+                            const lblVers = (COULEURS[b.vers] || COULEURS.NON_CALCULE).label;
+                            return `${esc(b.nom)} (${lblDe} → ${lblVers})`;
+                        })
+                        .join(' · ');
+                    morceaux.push(`Changements de statut détectés : ${liste}.`);
+                } else {
+                    morceaux.push(`Aucun changement de catégorie de viabilité détecté parmi les communes déjà calculées sur les deux horizons extrêmes.`);
+                }
+                resumeEl.innerHTML = morceaux.join(' ');
+            }
+
+            function arreterAnimation() {
+                if (timerAnimation) {
+                    clearInterval(timerAnimation);
+                    timerAnimation = null;
+                    btnAnimer.textContent = '▶ Animer';
+                }
+            }
+
+            async function chargerCarte(idCulture) {
+                arreterAnimation();
+                statsBarre.textContent = 'Chargement des projections géographiques…';
+                try {
+                    const res = await fetch(`/api/carte?id_culture=${encodeURIComponent(idCulture)}`);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    donneesCarte = await res.json();
+                    afficherHorizon(horizonActif);
+                    afficherMatrice();
+                } catch (err) {
+                    statsBarre.textContent = "Impossible de charger les données de la carte.";
+                }
+            }
+
+            selectCulture.addEventListener('change', () => chargerCarte(selectCulture.value));
+
+            btnsHorizon.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    arreterAnimation();
+                    afficherHorizon(btn.dataset.horizon);
+                });
+            });
+
+            btnAnimer.addEventListener('click', () => {
+                if (!donneesCarte || !donneesCarte.horizons.length) return;
+                if (timerAnimation) {
+                    arreterAnimation();
+                    return;
+                }
+                const ordre = donneesCarte.horizons.map((h) => String(h.id_horizon));
+                let idx = 0;
+                afficherHorizon(ordre[idx]);
+                btnAnimer.textContent = '⏸ Pause';
+                timerAnimation = setInterval(() => {
+                    idx = (idx + 1) % ordre.length;
+                    afficherHorizon(ordre[idx]);
+                }, 1600);
+            });
+
+            chargerCarte(selectCulture.value);
+        })();
+    </script>
 
 </body>
 </html>

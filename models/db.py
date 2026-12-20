@@ -4,6 +4,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+CHAMPS_INDICATEURS = (
+    "gdd_cumul_moyen",
+    "nb_jours_gel",
+    "nb_jours_stress_th",
+    "bilan_hydrique_mm",
+)
+
 
 def get_db_connection():
     """Ouvre une connexion MySQL à partir des variables d'environnement."""
@@ -14,6 +21,15 @@ def get_db_connection():
         database=os.environ.get("DB_NAME"),
         charset="utf8mb4",
     )
+
+
+def _convertir_indicateurs_float(lignes: list[dict]) -> list[dict]:
+    """Convertit en float les colonnes Decimal MySQL sans planter sur d'éventuels NULL."""
+    for row in lignes:
+        for champ in CHAMPS_INDICATEURS:
+            if row.get(champ) is not None:
+                row[champ] = float(row[champ])
+    return lignes
 
 
 def charger_referentiels() -> tuple[dict, dict, dict]:
@@ -41,6 +57,9 @@ def charger_referentiels() -> tuple[dict, dict, dict]:
         for row in cursor.fetchall():
             id_c = int(row["id_culture"])
             row["id_culture"] = id_c
+            for champ in ("gdd_maturite_cj", "seuil_gel_c", "besoin_eau_mm", "seuil_stress_c"):
+                if row.get(champ) is not None:
+                    row[champ] = float(row[champ])
             cultures[id_c] = row
 
         cursor.execute(
@@ -67,21 +86,68 @@ def lire_faits(code_insee: str, id_culture: int, id_horizon: int) -> list[dict]:
     try:
         cursor.execute(
             """
-            SELECT m.nom_modele, f.nb_jours_gel, f.gdd_cumul_moyen,
+            SELECT f.id_horizon, m.nom_modele, f.nb_jours_gel, f.gdd_cumul_moyen,
                    f.nb_jours_stress_th, f.bilan_hydrique_mm, f.verdict
             FROM Fact_Indicateur f
             JOIN Dim_Modele m ON f.id_modele = m.id_modele
             WHERE f.code_insee = %s AND f.id_culture = %s AND f.id_horizon = %s
             ORDER BY m.id_modele
             """,
-            (code_insee, id_culture, id_horizon),
+            (str(code_insee), int(id_culture), int(id_horizon)),
         )
-        lignes = cursor.fetchall()
+        return _convertir_indicateurs_float(cursor.fetchall())
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def lire_faits_evolution(code_insee: str, id_culture: int) -> list[dict]:
+    """Lit tous les horizons enregistrés dans Fact_Indicateur pour tracer les courbes d'évolution."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT f.code_insee, f.id_culture, f.id_horizon,
+                   h.label AS label_horizon, f.id_modele, m.nom_modele,
+                   f.nb_jours_gel, f.gdd_cumul_moyen,
+                   f.nb_jours_stress_th, f.bilan_hydrique_mm, f.verdict
+            FROM Fact_Indicateur f
+            JOIN Dim_Horizon h ON f.id_horizon = h.id_horizon
+            JOIN Dim_Modele m ON f.id_modele = m.id_modele
+            WHERE f.code_insee = %s AND f.id_culture = %s
+            ORDER BY h.annee_debut ASC, m.id_modele ASC
+            """,
+            (str(code_insee), int(id_culture)),
+        )
+        return _convertir_indicateurs_float(cursor.fetchall())
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def lire_faits_carte(id_culture: int) -> list[dict]:
+    """Lit tous les faits enregistrés (toutes communes et tous horizons) pour une culture donnée."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT f.code_insee, f.id_horizon, m.nom_modele,
+                   f.nb_jours_gel, f.gdd_cumul_moyen,
+                   f.nb_jours_stress_th, f.bilan_hydrique_mm, f.verdict
+            FROM Fact_Indicateur f
+            JOIN Dim_Horizon h ON f.id_horizon = h.id_horizon
+            JOIN Dim_Modele m ON f.id_modele = m.id_modele
+            WHERE f.id_culture = %s
+            ORDER BY h.annee_debut ASC, f.code_insee ASC, m.id_modele ASC
+            """,
+            (int(id_culture),),
+        )
+        lignes = _convertir_indicateurs_float(cursor.fetchall())
         for row in lignes:
-            row["gdd_cumul_moyen"] = float(row["gdd_cumul_moyen"])
-            row["nb_jours_gel"] = float(row["nb_jours_gel"])
-            row["nb_jours_stress_th"] = float(row["nb_jours_stress_th"])
-            row["bilan_hydrique_mm"] = float(row["bilan_hydrique_mm"])
+            row["code_insee"] = str(row["code_insee"])
+            row["id_horizon"] = int(row["id_horizon"])
         return lignes
     finally:
         cursor.close()
@@ -134,6 +200,21 @@ def enregistrer_faits(resultats: list[dict], id_session: str) -> None:
                     res["verdict"],
                 ),
             )
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def anonymiser_session(id_session: str) -> None:
+    """Remplace l'identifiant de session par 'anonyme' dans Fact_Indicateur (RGPD)."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "UPDATE Fact_Indicateur SET id_session = 'anonyme' WHERE id_session = %s",
+            (str(id_session),),
+        )
         conn.commit()
     finally:
         cursor.close()
